@@ -1,0 +1,78 @@
+generator client {
+provider = "prisma-client-js"
+}
+
+datasource db {
+provider = "postgresql"
+url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+PENDING_CONFIRMATION
+CONFIRMED
+SHIPPED
+DELIVERED
+RETURNED
+CANCELLED
+}
+
+enum RiskLevel {
+LOW
+MEDIUM
+HIGH
+}
+
+model Merchant {
+id           String   @id @default(cuid())
+storeName    String
+phone        String?
+email        String   @unique
+planName     String   @default("STARTER")
+settingsJson String?
+createdAt    DateTime @default(now())
+updatedAt    DateTime @updatedAt
+orders       Order[]
+}
+
+model Order {
+id              String      @id @default(cuid())
+merchantId      String
+merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+externalOrderId String?
+customerName    String
+customerPhone   String
+wilayaCode      String
+wilayaName      String
+commune         String?
+address         String?
+productName     String
+quantity        Int         @default(1)
+unitPriceDzd    Int
+shippingFeeDzd  Int         @default(0)
+totalAmountDzd  Int
+carrierName     String?
+trackingCode    String?
+status          OrderStatus @default(PENDING_CONFIRMATION)
+riskScore       Int         @default(0)
+riskLevel       RiskLevel   @default(LOW)
+riskReasons     String?
+deliveryNote    String?
+createdAt       DateTime    @default(now())
+updatedAt       DateTime    @updatedAt
+recoveryLogs    RecoveryLog[]
+
+@@index([merchantId, status])
+@@index([merchantId, customerPhone])
+@@index([merchantId, createdAt])
+}
+
+model RecoveryLog {
+id         String   @id @default(cuid())
+orderId    String
+order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+channel    String
+message    String
+sentAt     DateTime @default(now())
+replied    Boolean  @default(false)
+outcome    String?
+}

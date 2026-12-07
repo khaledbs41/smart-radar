@@ -1,0 +1,68 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  SHIPPED
+  DELIVERED
+  RETURNED
+  CANCELLED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model Merchant {
+  id            String   @id @default(cuid())
+  storeName     String
+  phone         String?
+  email         String   @unique
+  planName      String   @default("STARTER")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  orders        Order[]
+}
+
+model Order {
+  id                  String      @id @default(cuid())
+  merchantId          String
+  merchant            Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  customerName        String
+  customerPhone       String
+  wilayaCode          Int
+  wilayaName          String
+  communeName         String?
+  productSummary      String
+  totalAmountDzd      Int
+  status              OrderStatus @default(PENDING_CONFIRMATION)
+  riskScore           Int         @default(0)
+  riskLevel           RiskLevel   @default(LOW)
+  trackingCode        String?
+  carrierName         String?
+  confirmationNotes   String?
+  recoveryAttempts    Int         @default(0)
+  lastFollowUpAt      DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  recoveryLogs        RecoveryLog[]
+}
+
+model RecoveryLog {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  channel     String
+  actionNote  String
+  outcome     String?
+  createdAt   DateTime @default(now())
+}
