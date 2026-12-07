@@ -1,6 +1,7 @@
 "use client";
 
-import React, { FormEvent, useEffect, useState } from "react";
+import React, { FormEvent, useEffect, useRef, useState } from "react";
+import MerchantSettingsPanel, { type MerchantSettings } from "./merchant-settings";
 
 type Lang = "ar" | "fr";
 type WaTplKey = "CONFIRM" | "FOLLOWUP" | "DELIVERY" | "STATUS";
@@ -177,7 +178,7 @@ dispatchDoneMsg: "تم تجهيز الإرسال وحفظ التتبع لـ",
 shownTotal: "الطلبات المعروضة / الإجمالي",
 confRate: "نسبة التأكيد/الشحن",
 highRisk: "طلبات عالية الخطورة (HIGH)",
-blockedCount: "أرقام محظورة محلياً",
+blockedCount: "أرقام في القائمة السوداء",
 returnedVal: "المرتجعات وقيمتها",
 returnTrack: "مراقبة مباشرة لنزيف المرتجعات",
 shownVal: "إجمالي قيمة الطلبات المعروضة",
@@ -461,6 +462,7 @@ return '"' + str.replace(/"/g, '""') + '"';
 export default function SmartRadarPage() {
 const [lang, setLang] = useState<Lang>("ar");
 const [orders, setOrders] = useState<OrderItem[]>([]);
+const ordersRequest = useRef(0);
 const [loading, setLoading] = useState(true);
 const [updatingId, setUpdatingId] = useState<string | null>(null);
 const [submitting, setSubmitting] = useState(false);
@@ -479,12 +481,16 @@ const [bulkStatus, setBulkStatus] = useState<string>("CONFIRMED");
 const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 const [printOrder, setPrintOrder] = useState<OrderItem | null>(null);
 const [blacklist, setBlacklist] = useState<string[]>([]);
-const [returnShipFeeDzd, setReturnShipFeeDzd] = useState<number>(600);
+const [returnShipFeeDzd, setReturnShipFeeDzd] = useState<number>(0);
+const [deliverySettings, setDeliverySettings] = useState<MerchantSettings["carrierConfigs"]>([]);
+const [settingsKey, setSettingsKey] = useState("");
 
 const [showCarrierSettings, setShowCarrierSettings] = useState(false);
+const [showMerchantSettings, setShowMerchantSettings] = useState(false);
+const [savingBlacklist, setSavingBlacklist] = useState(false);
   const [showManualOrderForm, setShowManualOrderForm] = useState(false);
 const [showWebhookPanel, setShowWebhookPanel] = useState(false);
-const [webhookSecret, setWebhookSecret] = useState("sr_live_dz_98421");
+const [webhookSecret, setWebhookSecret] = useState("");
 const [webhookUrlState, setWebhookUrlState] = useState("http://localhost:3000/api/orders");
 const [testingWebhook, setTestingWebhook] = useState(false);
 const [carrierConfigs, setCarrierConfigs] = useState<Record<string, CarrierApiConfig>>({});
@@ -527,14 +533,8 @@ try {
   if (typeof window !== "undefined") {
     setWebhookUrlState(window.location.origin + "/api/orders");
   }
-  const sSec = localStorage.getItem("smart_radar_store_secret");
-  if (sSec) setWebhookSecret(sSec);
   const sLang = localStorage.getItem("smart_radar_lang");
   if (sLang === "ar" || sLang === "fr") setLang(sLang);
-  const raw = localStorage.getItem("smart_radar_blacklist");
-  if (raw) setBlacklist(JSON.parse(raw));
-  const sFee = localStorage.getItem("smart_radar_return_fee");
-  if (sFee && !Number.isNaN(Number(sFee))) setReturnShipFeeDzd(Number(sFee));
   const rawCfg = localStorage.getItem("smart_radar_carrier_configs");
   if (rawCfg) {
     const parsed = JSON.parse(rawCfg) as Record<string, CarrierApiConfig>;
@@ -559,47 +559,10 @@ return () => {
 };
 }, [printOrder]);
 
-async function syncMerchantSettingsToServer(patch: {
-carrierConfigs?: Record<string, CarrierApiConfig>;
-returnShipFeeDzd?: number;
-blacklist?: string[];
-}) {
-try {
-  await fetch("/api/settings", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-store-secret": webhookSecret,
-    },
-    body: JSON.stringify({
-      storeSecret: webhookSecret,
-      ...patch,
-    }),
-  });
-} catch {}
-}
-
-async function loadMerchantSettings(secretKey: string) {
-try {
-  const res = await fetch("/api/settings", {
-    cache: "no-store",
-    headers: { "x-store-secret": secretKey },
-  });
-  if (!res.ok) return;
-  const data = await res.json();
-  const s = data?.settings;
-  if (!s) return;
-  if (s.carrierConfigs && typeof s.carrierConfigs === "object") {
-    setCarrierConfigs(s.carrierConfigs);
-    loadCarrierForm(activeCfgCarrier, s.carrierConfigs);
-  }
-  if (typeof s.returnShipFeeDzd === "number") {
-    setReturnShipFeeDzd(s.returnShipFeeDzd);
-  }
-  if (Array.isArray(s.blacklist)) {
-    setBlacklist(s.blacklist);
-  }
-} catch {}
+function applyMerchantSettings(settings: MerchantSettings) {
+  setReturnShipFeeDzd(settings.returnShipFeeDzd);
+  setBlacklist(settings.blacklist);
+  setDeliverySettings(settings.carrierConfigs);
 }
 
   function handleSaveCarrierConfig(e: FormEvent) {
@@ -618,7 +581,6 @@ setCarrierConfigs(nextMap);
 try {
   localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(nextMap));
 } catch {}
-void syncMerchantSettingsToServer({ carrierConfigs: nextMap });
     setSuccessMsg(t.savedCarrierCfgMsg + ": " + activeCfgCarrier);
 }
 
@@ -672,11 +634,8 @@ try {
 }
 
 function handleGenerateStoreSecret() {
-const nextSecret = "sr_live_dz_" + Math.random().toString(36).slice(2, 10);
+const nextSecret = "sr_live_dz_" + crypto.randomUUID();
 setWebhookSecret(nextSecret);
-try {
-  localStorage.setItem("smart_radar_store_secret", nextSecret);
-} catch {}
 setSuccessMsg(nextSecret);
 }
 
@@ -737,24 +696,27 @@ try {
 } catch {}
 }
 
-function handleReturnFeeChange(val: string) {
-const num = Math.max(0, Number(val) || 0);
-setReturnShipFeeDzd(num);
-try { localStorage.setItem("smart_radar_return_fee", String(num)); } catch {}
-    void syncMerchantSettingsToServer({ returnShipFeeDzd: num });
-}
-
-function toggleBlock(phone: string) {
+async function toggleBlock(phone: string) {
 const d = cleanDigits(phone);
-if (!d) return;
-setBlacklist((prev) => {
-  const ex = prev.includes(d);
-  const next = ex ? prev.filter((x) => x !== d) : [...prev, d];
-  try { localStorage.setItem("smart_radar_blacklist", JSON.stringify(next)); } catch {}
-    void syncMerchantSettingsToServer({ blacklist: next });
-  setSuccessMsg(phone);
-  return next;
-});
+if (!d || savingBlacklist || !webhookSecret || settingsKey !== webhookSecret) return;
+const next = blacklist.includes(d) ? blacklist.filter((item) => item !== d) : [...blacklist, d];
+setSavingBlacklist(true);
+setErrorMsg(null);
+setSuccessMsg(null);
+try {
+  const response = await fetch("/api/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "x-store-secret": webhookSecret },
+    body: JSON.stringify({ blacklist: next }),
+  });
+  if (!response.ok) throw new Error("save failed");
+  const { settings } = await response.json();
+  if (!Array.isArray(settings?.blacklist)) throw new Error("invalid response");
+  setBlacklist(settings.blacklist);
+  setSuccessMsg(lang === "ar" ? "تم تحديث القائمة السوداء." : "Liste noire mise à jour.");
+} catch {
+  setErrorMsg(lang === "ar" ? "تعذر تحديث القائمة السوداء. تحقق من الاتصال وحاول مجدداً." : "Impossible de modifier la liste noire. Vérifiez la connexion.");
+} finally { setSavingBlacklist(false); }
 }
 
 function toggleSelect(id: string) {
@@ -766,6 +728,8 @@ setPrintOrder(order);
 }
 
 async function loadOrders() {
+const requestId = ++ordersRequest.current;
+if (!webhookSecret.trim()) { setOrders([]); setLoading(false); return; }
 setLoading(true);
 setErrorMsg(null);
 try {
@@ -775,6 +739,7 @@ try {
   });
   if (!res.ok) throw new Error("API error");
   const data = await res.json();
+  if (requestId !== ordersRequest.current) return;
   const list: OrderItem[] = data.orders || [];
   setOrders(list);
   setSelectedIds((prev) => prev.filter((id) => list.some((o) => o.id === id)));
@@ -787,15 +752,18 @@ try {
   setTrackingDraft((p) => ({ ...tm, ...p }));
   setCarrierDraft((p) => ({ ...cm, ...p }));
 } catch (e) {
-  setErrorMsg(e instanceof Error ? e.message : "Error");
+  if (requestId === ordersRequest.current) setErrorMsg(e instanceof Error ? e.message : "Error");
 } finally {
-  setLoading(false);
+  if (requestId === ordersRequest.current) setLoading(false);
 }
 }
 
 useEffect(() => {
+    setOrders([]);
+    setSelectedIds([]);
+    setTrackingDraft({});
+    setCarrierDraft({});
     loadOrders();
-    void loadMerchantSettings(webhookSecret);
 }, [webhookSecret]);
 
 async function handleCreateOrder(e: FormEvent) {
@@ -1009,6 +977,11 @@ try {
 }
 }
 
+const settingsAvailable = Boolean(settingsKey && settingsKey === webhookSecret);
+const activeDeliverySettings = settingsAvailable ? deliverySettings.filter((carrier) => carrier.active) : [];
+const phoneIsBlacklisted = settingsAvailable && Boolean(cleanDigits(customerPhone)) && blacklist.some((phone) => cleanDigits(phone) === cleanDigits(customerPhone));
+const chosenCarrierName = selectedCarrier === "CUSTOM" ? customCarrier.trim() : selectedCarrier;
+const chosenCarrierSettings = settingsAvailable ? deliverySettings.find((carrier) => carrier.name.toLowerCase() === chosenCarrierName.toLowerCase()) : undefined;
 const activeCarriers = Array.from(
 new Set(orders.map((o) => o.carrierName).filter((c): c is string => Boolean(c && c.trim())))
 );
@@ -1216,8 +1189,9 @@ return (
               <strong>{t.tracking}:</strong> <span dir="ltr">{printOrder.trackingCode || "-"}</span>
             </div>
             <div>
-              <strong>{t.status}:</strong> {statusLabel(printOrder.status, lang)} (
-              {isOrderConfirmedOrBeyond(printOrder.status) ? t.verifiedBadge : t.unverifiedBadge})
+              <strong>{t.status}:</strong> {statusLabel(printOrder.status, lang)}
+              {printOrder.status === "PENDING_CONFIRMATION" && ` (${t.unverifiedBadge})`}
+              {printOrder.status === "CONFIRMED" && ` (${t.verifiedBadge})`}
             </div>
             {printOrder.confirmationNotes && (
               <div>
@@ -1235,6 +1209,9 @@ return (
         <p className="text-sm text-slate-400">{t.sub}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <button type="button" aria-expanded={showMerchantSettings} onClick={() => setShowMerchantSettings((value) => !value)} className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-600">
+          {lang === "ar" ? "إعدادات المتجر" : "Paramètres boutique"}
+        </button>
         <button
           type="button"
           onClick={() => setShowCarrierSettings((v) => !v)}
@@ -1272,6 +1249,10 @@ return (
         </button>
       </div>
     </div>
+
+    {showMerchantSettings && (
+      <MerchantSettingsPanel lang={lang} initialSecret={webhookSecret} onConnected={(secret, settings) => { setWebhookSecret(secret); setSettingsKey(secret); applyMerchantSettings(settings); }} onSaved={applyMerchantSettings} />
+    )}
 
     {showCarrierSettings && (
       <form
@@ -1366,13 +1347,8 @@ return (
             <label className="block text-xs text-slate-400 mb-1">{t.webhookKeyLabel}</label>
             <input
               value={webhookSecret}
-              onChange={(e) => {
-                const v = e.target.value;
-                setWebhookSecret(v);
-                try {
-                  localStorage.setItem("smart_radar_store_secret", v);
-                } catch {}
-              }}
+              disabled={showMerchantSettings}
+              onChange={(e) => setWebhookSecret(e.target.value)}
               className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
             />
           </div>
@@ -1415,7 +1391,8 @@ return (
           <button
             type="button"
             onClick={handleGenerateStoreSecret}
-            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-700/60 text-cyan-200 text-sm font-medium"
+            disabled={showMerchantSettings}
+            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-700/60 text-cyan-200 text-sm font-medium disabled:opacity-50"
           >
             {t.generateSecretBtn}
           </button>
@@ -1446,7 +1423,7 @@ return (
         <div className="text-xs text-slate-400">{t.highRisk}</div>
         <div className="text-2xl font-bold text-rose-400 mt-1">{highRiskCount}</div>
         <div className="text-xs text-slate-400 mt-1">
-          {t.blockedCount}: {blacklist.length}
+          {t.blockedCount}: {settingsAvailable ? blacklist.length : "—"}
         </div>
       </div>
 
@@ -1466,7 +1443,7 @@ return (
           {shownDzd.toLocaleString("en-US")} DZD
         </div>
         <div className="text-xs text-slate-400 mt-1">
-          {t.activeCarriers}: {activeCarriers.length}
+          {t.activeCarriers}: {settingsAvailable ? activeDeliverySettings.length : "—"}
         </div>
       </div>
     </div>
@@ -1493,18 +1470,15 @@ return (
       <div>
         <div className="text-xs text-slate-400">{t.estReturnShipLoss}</div>
         <div className="text-xl font-bold text-amber-300 mt-1">
-          {estReturnShipLossDzd.toLocaleString("en-US")} DZD
+          {settingsAvailable ? `${estReturnShipLossDzd.toLocaleString("en-US")} DZD` : "—"}
         </div>
       </div>
       <div>
         <label className="block text-xs text-slate-400 mb-1">{t.returnShipCostLabel}</label>
-        <input
-          type="number"
-          min={0}
-          value={returnShipFeeDzd}
-          onChange={(e) => handleReturnFeeChange(e.target.value)}
-          className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm"
-        />
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm">
+          <span>{settingsKey && settingsKey === webhookSecret ? `${returnShipFeeDzd} DZD` : (lang === "ar" ? "غير متصل" : "Non connecté")}</span>
+          <button type="button" onClick={() => setShowMerchantSettings(true)} className="text-cyan-300 underline">{lang === "ar" ? "تعديل" : "Modifier"}</button>
+        </div>
       </div>
     </div>
 
@@ -1605,6 +1579,9 @@ return (
         />
         <input
           required
+          type="tel"
+          aria-label={t.phone}
+          aria-describedby={phoneIsBlacklisted ? "blacklisted-phone-warning" : undefined}
           placeholder={t.phone}
           value={customerPhone}
           onChange={(e) => setCustomerPhone(e.target.value)}
@@ -1656,15 +1633,16 @@ return (
           className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
         />
         <select
+          aria-label={lang === "ar" ? "شركة التوصيل" : "Transporteur"}
           value={selectedCarrier}
           onChange={(e) => setSelectedCarrier(e.target.value)}
           className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
         >
-          {CARRIERS.map((c) => (
-            <option key={c} value={c}>
-              {c === "CUSTOM" ? t.customOpt : c}
-            </option>
-          ))}
+          {settingsAvailable ? <>
+            {selectedCarrier !== "CUSTOM" && !deliverySettings.some((carrier) => carrier.name === selectedCarrier) && <option value={selectedCarrier} disabled>{selectedCarrier}</option>}
+            {deliverySettings.map((carrier) => <option key={carrier.name} value={carrier.name} disabled={!carrier.active}>{carrier.name}{!carrier.active ? (lang === "ar" ? " (غير مفعّلة)" : " (désactivé)") : ""}</option>)}
+            <option value="CUSTOM">{t.customOpt}</option>
+          </> : CARRIERS.map((carrier) => <option key={carrier} value={carrier}>{carrier === "CUSTOM" ? t.customOpt : carrier}</option>)}
         </select>
         {selectedCarrier === "CUSTOM" && (
           <input
@@ -1682,6 +1660,8 @@ return (
           className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
         />
       </div>
+      {phoneIsBlacklisted && <p id="blacklisted-phone-warning" role="alert" className="rounded-lg border border-rose-700 bg-rose-950 px-4 py-3 text-sm text-rose-200">{lang === "ar" ? "تنبيه: رقم الهاتف مدرج في القائمة السوداء لهذا المتجر. راجع الطلب قبل المتابعة." : "Attention : ce numéro figure sur la liste noire de cette boutique. Vérifiez la commande avant de continuer."}</p>}
+      {!settingsAvailable ? <p className="text-sm text-amber-200">{lang === "ar" ? "حمّل إعدادات المتجر للتحقق من القائمة السوداء ورسوم التوصيل." : "Chargez les paramètres de la boutique pour vérifier la liste noire et les frais de livraison."}</p> : chosenCarrierSettings ? <p className="text-sm text-slate-300">{lang === "ar" ? "رسوم التوصيل التقديرية حسب الإعدادات الحالية:" : "Frais de livraison estimés selon les paramètres actuels :"} {chosenCarrierSettings.defaultFeeDzd.toLocaleString("en-US")} DZD {!chosenCarrierSettings.active && (lang === "ar" ? "— الشركة غير مفعّلة" : "— transporteur désactivé")}</p> : <p className="text-sm text-amber-200">{lang === "ar" ? "لا توجد رسوم محفوظة لشركة التوصيل المحددة." : "Aucun tarif enregistré pour ce transporteur."}</p>}
       <button
         type="submit"
         disabled={submitting}
@@ -1843,8 +1823,8 @@ return (
           <tbody className="divide-y divide-slate-800">
             {filtered.map((order) => {
               const isChecked = selectedIds.includes(order.id);
-              const isBlocked = blacklist.includes(cleanDigits(order.customerPhone));
-              const isConfirmed = isOrderConfirmedOrBeyond(order.status);
+              const isBlocked = settingsAvailable && blacklist.some((phone) => cleanDigits(phone) === cleanDigits(order.customerPhone));
+              const deliveryFee = settingsAvailable ? deliverySettings.find((carrier) => carrier.name.toLowerCase() === (order.carrierName || "").toLowerCase())?.defaultFeeDzd : undefined;
               const hist = getCustomerHistory(order);
               const waNum = waPhone(order.customerPhone);
               const selectedTpl: WaTplKey = waTemplateByOrder[order.id] || "CONFIRM";
@@ -1894,6 +1874,8 @@ return (
                         {order.carrierName || "-"}
                         {order.trackingCode ? " | " + order.trackingCode : ""}
                       </div>
+                      {deliveryFee !== undefined && <div className="mt-1 text-xs text-slate-300">{lang === "ar" ? "توصيل تقديري" : "Livraison estimée"}: {deliveryFee.toLocaleString("en-US")} DZD</div>}
+                      {settingsAvailable && order.status === "RETURNED" && <div className="mt-1 text-xs text-amber-200">{lang === "ar" ? "مرتجع تقديري" : "Retour estimé"}: {returnShipFeeDzd.toLocaleString("en-US")} DZD</div>}
                       <div
                         className={`text-[10px] mt-0.5 ${
                           isCarrierReady(order.carrierName)
@@ -1926,15 +1908,15 @@ return (
                       </div>
                     </td>
                     <td className="p-3">
-                      <span
+                      {(order.status === "PENDING_CONFIRMATION" || order.status === "CONFIRMED") && <span
                         className={`inline-block mb-1.5 px-2 py-0.5 rounded text-[11px] border ${
-                          isConfirmed
+                          order.status === "CONFIRMED"
                             ? "bg-emerald-950/70 border-emerald-700/70 text-emerald-200"
                             : "bg-amber-950/70 border-amber-700/70 text-amber-200"
                         }`}
                       >
-                        {isConfirmed ? t.verifiedBadge : t.unverifiedBadge}
-                      </span>
+                        {order.status === "CONFIRMED" ? t.verifiedBadge : t.unverifiedBadge}
+                      </span>}
                       <div>
                         <select
                           disabled={updatingId === order.id}
@@ -2024,7 +2006,8 @@ return (
                         <button
                           type="button"
                           onClick={() => toggleBlock(order.customerPhone)}
-                          className="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200"
+                          disabled={savingBlacklist || showMerchantSettings || !settingsKey || settingsKey !== webhookSecret}
+                          className="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200 disabled:opacity-50"
                         >
                           {isBlocked ? t.unblock : t.block}
                         </button>

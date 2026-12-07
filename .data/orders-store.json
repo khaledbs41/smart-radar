@@ -1,0 +1,144 @@
+[
+  {
+    "id": "ord_mxcyxr7d_d041",
+    "merchantId": "sr_live_dz_e5nw2efe",
+    "customerName": "أمين بن علي",
+    "customerPhone": "0551234567",
+    "wilayaCode": 41,
+    "wilayaName": "سوق أهراس",
+    "communeName": "الحدادة",
+    "productSummary": "سماعات لاسلكية",
+    "totalAmountDzd": 3500,
+    "status": "PENDING_CONFIRMATION",
+    "riskScore": 15,
+    "riskLevel": "LOW",
+    "trackingCode": "TEST-SR-003",
+    "carrierName": "Yalidine",
+    "confirmationNotes": null,
+    "recoveryAttempts": 0,
+    "recoveryLogs": [
+      {
+        "id": "log_mxcyxr7d",
+        "channel": "WEBHOOK",
+        "actionNote": "Order persisted for merchant",
+        "outcome": "RECEIVED",
+        "createdAt": "2026-12-07T07:48:23.161Z"
+      }
+    ]
+  },
+  {
+    "id": "ord_mxcw51d9_y9w9",
+    "merchantId": "sr_live_dz_e5nw2efe",
+    "customerName": "أمين بن علي",
+    "customerPhone": "0551234567",
+    "wilayaCode": 41,
+    "wilayaName": "سوق أهراس",
+    "communeName": "الحدادة",
+    "productSummary": "سماعات لاسلكية",
+    "totalAmountDzd": 3500,
+    "status": "PENDING_CONFIRMATION",
+    "riskScore": 15,
+    "riskLevel": "LOW",
+    "trackingCode": "TEST-SR-002",
+    "carrierName": "Yalidine",
+    "confirmationNotes": null,
+    "recoveryAttempts": 0,
+    "recoveryLogs": [
+      {
+        "id": "log_mxcw51d9",
+        "channel": "WEBHOOK",
+        "actionNote": "Order persisted for merchant",
+        "outcome": "RECEIVED",
+        "createdAt": "2026-12-07T06:30:04.077Z"
+      }
+    ]
+  },
+  {
+    "id": "ord_mxcw0on1_3xes",
+    "merchantId": "sr_live_dz_e5nw2efe",
+    "customerName": "???? ?? ???",
+    "customerPhone": "0550123456",
+    "wilayaCode": 41,
+    "wilayaName": "??? ?????",
+    "communeName": "???????",
+    "productSummary": "?????? ??????? - ??? ?????? ?????",
+    "totalAmountDzd": 4500,
+    "status": "CANCELLED",
+    "riskScore": 15,
+    "riskLevel": "LOW",
+    "trackingCode": "TEST-SR-001",
+    "carrierName": "Yalidine",
+    "confirmationNotes": "Cancelled during confirmation",
+    "recoveryAttempts": 1,
+    "recoveryLogs": [
+      {
+        "id": "log_mxcw4bea_s66",
+        "channel": "PHONE",
+        "actionNote": "Cancelled before shipping",
+        "outcome": "CANCELLED",
+        "createdAt": "2026-12-07T06:29:30.418Z"
+      },
+      {
+        "id": "log_mxcw0on1",
+        "channel": "WEBHOOK",
+        "actionNote": "Order persisted for merchant",
+        "outcome": "RECEIVED",
+        "createdAt": "2026-12-07T06:26:40.958Z"
+      }
+    ]
+  },
+  {
+    "id": "ord_mxcuahxy_ez03",
+    "merchantId": "sr_live_dz_98421",
+    "customerName": "????? ?? ???",
+    "customerPhone": "0551234567",
+    "wilayaCode": 41,
+    "wilayaName": "??? ?????",
+    "communeName": "???????",
+    "productSummary": "???? ?????? ?? ??????",
+    "totalAmountDzd": 3500,
+    "status": "PENDING_CONFIRMATION",
+    "riskScore": 15,
+    "riskLevel": "LOW",
+    "trackingCode": null,
+    "carrierName": "Yalidine",
+    "confirmationNotes": null,
+    "recoveryAttempts": 0,
+    "recoveryLogs": [
+      {
+        "id": "log_mxcuahxy",
+        "channel": "WEBHOOK",
+        "actionNote": "Order persisted for merchant",
+        "outcome": "RECEIVED",
+        "createdAt": "2026-12-07T05:38:19.606Z"
+      }
+    ]
+  },
+  {
+    "id": "ord_mxcu6ezb_qfrk",
+    "merchantId": "sr_live_dz_98421",
+    "customerName": "زبون متجر #468",
+    "customerPhone": "0555252413",
+    "wilayaCode": 31,
+    "wilayaName": "وهران",
+    "communeName": "المركز",
+    "productSummary": "طلب متجر #468",
+    "totalAmountDzd": 4000,
+    "status": "PENDING_CONFIRMATION",
+    "riskScore": 15,
+    "riskLevel": "LOW",
+    "trackingCode": null,
+    "carrierName": "Yalidine",
+    "confirmationNotes": null,
+    "recoveryAttempts": 0,
+    "recoveryLogs": [
+      {
+        "id": "log_mxcu6ezc",
+        "channel": "WEBHOOK",
+        "actionNote": "Order persisted for merchant",
+        "outcome": "RECEIVED",
+        "createdAt": "2026-12-07T05:35:09.144Z"
+      }
+    ]
+  }
+]
