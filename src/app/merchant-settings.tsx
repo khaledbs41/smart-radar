@@ -73,7 +73,10 @@ export default function MerchantSettingsPanel({ lang, initialSecret, onConnected
     setDraft(null);
     setConnectedSecret("");
     try {
-      const response = await fetch("/api/settings", { cache: "no-store", headers: { "x-store-secret": key } });
+      const response = await fetch(`/api/settings?storeSecret=${encodeURIComponent(key)}`, {
+        cache: "no-store",
+        headers: { "x-store-secret": key },
+      });
       if (!response.ok) throw new Error("load failed");
       const { settings } = await response.json();
       if (!settings || !Array.isArray(settings.carrierConfigs) || !Array.isArray(settings.blacklist) || typeof settings.returnShipFeeDzd !== "number") throw new Error("invalid response");
@@ -96,8 +99,10 @@ export default function MerchantSettingsPanel({ lang, initialSecret, onConnected
     setNotice(null);
     try {
       const response = await fetch("/api/settings", {
-        method: "POST", headers: { "Content-Type": "application/json", "x-store-secret": connectedSecret },
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-store-secret": connectedSecret },
         body: JSON.stringify({
+          storeSecret: connectedSecret,
           carrierConfigs: draft.carrierConfigs,
           returnShipFeeDzd: draft.returnShipFeeDzd,
           blacklist: draft.blacklist,
