@@ -132,23 +132,25 @@ export async function POST(req: NextRequest) {
       recoveryAttempts: 0,
     });
 
+    const orderCreateData = {
+      merchantId,
+      customerName,
+      customerPhone,
+      wilayaCode: safeWilayaCode,
+      wilayaName,
+      communeName,
+      productSummary,
+      totalAmountDzd: safeAmount,
+      status: "PENDING_CONFIRMATION",
+      riskScore: risk.riskScore,
+      riskLevel: risk.riskLevel,
+      carrierName,
+      trackingCode,
+      recoveryAttempts: 0,
+    };
+
     const created = await prisma.order.create({
-      data: {
-        merchantId,
-        customerName,
-        customerPhone,
-        wilayaCode: safeWilayaCode,
-        wilayaName,
-        communeName,
-        productSummary,
-        totalAmountDzd: safeAmount,
-        status: "PENDING_CONFIRMATION",
-        riskScore: risk.riskScore,
-        riskLevel: risk.riskLevel,
-        carrierName,
-        trackingCode,
-        recoveryAttempts: 0,
-      },
+      data: orderCreateData as never,
       include: {
         recoveryLogs: true,
       },
@@ -194,59 +196,74 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    const curRecord = cur as unknown as Record<string, unknown>;
+    const curStatus = typeof curRecord.status === "string" ? curRecord.status : "PENDING_CONFIRMATION";
+    const curCarrier = typeof curRecord.carrierName === "string" ? curRecord.carrierName : null;
+    const curTracking = typeof curRecord.trackingCode === "string" ? curRecord.trackingCode : null;
+    const curNotes = typeof curRecord.confirmationNotes === "string" ? curRecord.confirmationNotes : null;
+    const curAttempts = typeof curRecord.recoveryAttempts === "number" ? curRecord.recoveryAttempts : 0;
+    const curLastFollowUp = curRecord.lastFollowUpAt ?? null;
+    const curAmount = typeof curRecord.totalAmountDzd === "number" ? curRecord.totalAmountDzd : 0;
+    const curWilayaCode = typeof curRecord.wilayaCode === "number" ? curRecord.wilayaCode : 41;
+
     const nextStatus =
       typeof body.status === "string" && body.status.trim()
         ? body.status.trim()
-        : cur.status;
+        : curStatus;
     const nextCarrier =
       typeof body.carrierName === "string"
         ? body.carrierName.trim() || null
-        : cur.carrierName;
+        : curCarrier;
     const nextTracking =
       typeof body.trackingCode === "string"
         ? body.trackingCode.trim() || null
-        : cur.trackingCode;
+        : curTracking;
     const nextNotes =
       typeof body.confirmationNotes === "string"
         ? body.confirmationNotes
-        : cur.confirmationNotes;
+        : curNotes;
 
     const incAttempt = Boolean(body.incrementAttempt);
-    const nextAttempts = cur.recoveryAttempts + (incAttempt ? 1 : 0);
+    const nextAttempts = curAttempts + (incAttempt ? 1 : 0);
     const outcomeVal =
       typeof body.outcome === "string" && body.outcome.trim()
         ? body.outcome.trim()
         : nextStatus;
 
     const risk = computeRisk({
-      totalAmountDzd: cur.totalAmountDzd,
-      wilayaCode: cur.wilayaCode,
+      totalAmountDzd: curAmount,
+      wilayaCode: curWilayaCode,
       recoveryAttempts: nextAttempts,
       outcome: outcomeVal,
     });
 
-    const updated = await prisma.order.update({
-      where: { id: cur.id },
-      data: {
-        status: nextStatus as never,
-        carrierName: nextCarrier,
-        trackingCode: nextTracking,
-        confirmationNotes: nextNotes,
-        recoveryAttempts: nextAttempts,
-        lastFollowUpAt: incAttempt ? new Date() : cur.lastFollowUpAt,
-        riskScore: risk.riskScore,
-        riskLevel: risk.riskLevel,
-        recoveryLogs: {
-          create: {
-            channel: typeof body.channel === "string" && body.channel.trim() ? body.channel.trim() : "DASHBOARD",
-            actionNote:
-              typeof body.actionNote === "string" && body.actionNote.trim()
-                ? body.actionNote.trim()
-                : "Order updated",
-            outcome: outcomeVal,
-          },
+    const orderUpdateData = {
+      status: nextStatus,
+      carrierName: nextCarrier,
+      trackingCode: nextTracking,
+      confirmationNotes: nextNotes,
+      recoveryAttempts: nextAttempts,
+      lastFollowUpAt: incAttempt ? new Date() : curLastFollowUp,
+      riskScore: risk.riskScore,
+      riskLevel: risk.riskLevel,
+      recoveryLogs: {
+        create: {
+          channel:
+            typeof body.channel === "string" && body.channel.trim()
+              ? body.channel.trim()
+              : "DASHBOARD",
+          actionNote:
+            typeof body.actionNote === "string" && body.actionNote.trim()
+              ? body.actionNote.trim()
+              : "Order updated",
+          outcome: outcomeVal,
         },
       },
+    };
+
+    const updated = await prisma.order.update({
+      where: { id: cur.id },
+      data: orderUpdateData as never,
       include: {
         recoveryLogs: {
           orderBy: { createdAt: "desc" },
