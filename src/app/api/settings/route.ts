@@ -1,138 +1,161 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-type CarrierConfig = {
-name: string;
-active: boolean;
-defaultFeeDzd: number;
-};
-
-type MerchantSettings = {
-merchantId: string;
-carrierConfigs: CarrierConfig[];
-returnShipFeeDzd: number;
-blacklist: string[];
-updatedAt: string;
-};
-
-function resolveMerchantId(req: NextRequest, body?: Record<string, unknown>): string {
-const headerSecret = req.headers.get("x-store-secret")?.trim();
-const bodySecret = typeof body?.storeSecret === "string" ? body.storeSecret.trim() : "";
-const querySecret = req.nextUrl.searchParams.get("storeSecret")?.trim() || "";
-return headerSecret || bodySecret || querySecret || "";
+function resolveStoreSecret(req: NextRequest, body?: Record<string, unknown>): string {
+  const headerSecret = req.headers.get("x-store-secret")?.trim();
+  const bodySecret =
+    typeof body?.storeSecret === "string" ? body.storeSecret.trim() : "";
+  const querySecret = req.nextUrl.searchParams.get("storeSecret")?.trim() || "";
+  return headerSecret || bodySecret || querySecret || "";
 }
 
-function defaultSettings(merchantId: string): MerchantSettings {
-return {
-merchantId,
-carrierConfigs: [
-  { name: "Yalidine", active: true, defaultFeeDzd: 600 },
-  { name: "ZR Express", active: true, defaultFeeDzd: 550 },
-  { name: "Noest", active: false, defaultFeeDzd: 500 },
-],
-returnShipFeeDzd: 350,
-blacklist: [],
-updatedAt: new Date().toISOString(),
-};
-}
-
-function parseSettings(raw: string | null | undefined, merchantId: string): MerchantSettings {
-const fallback = defaultSettings(merchantId);
-if (!raw) return fallback;
-try {
-const parsed = JSON.parse(raw) as Partial<MerchantSettings>;
-return {
-  merchantId,
-  carrierConfigs: Array.isArray(parsed.carrierConfigs) ? parsed.carrierConfigs : fallback.carrierConfigs,
-  returnShipFeeDzd: typeof parsed.returnShipFeeDzd === "number" && !Number.isNaN(parsed.returnShipFeeDzd) ? parsed.returnShipFeeDzd : fallback.returnShipFeeDzd,
-  blacklist: Array.isArray(parsed.blacklist) ? parsed.blacklist : fallback.blacklist,
-  updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : fallback.updatedAt,
-};
-} catch {
-return fallback;
-}
+function isValidSecret(secret: string): boolean {
+  return typeof secret === "string" && secret.trim().length >= 6;
 }
 
 export async function GET(req: NextRequest) {
-try {
-const merchantId = resolveMerchantId(req);
-if (merchantId.trim().length < 6) {
-  return NextResponse.json({ error: "Invalid store secret" }, { status: 401 });
-}
-const rows = await prisma.$queryRaw<Array<{ settingsJson: string | null }>>`
-  SELECT "settingsJson" FROM "Merchant" WHERE "id" = ${merchantId} LIMIT 1
-`;
-const settings = parseSettings(rows[0]?.settingsJson, merchantId);
-return NextResponse.json({ merchantId, settings });
-} catch (err) {
-return NextResponse.json({ error: err instanceof Error ? err.message : "Failed to load settings" }, { status: 500 });
-}
+  try {
+    const storeSecret = resolveStoreSecret(req);
+    if (!isValidSecret(storeSecret)) {
+      return NextResponse.json(
+        { error: "Invalid or missing store secret" },
+        { status: 401 }
+      );
+    }
+
+    const merchant = await prisma.merchant.findFirst({
+      where: {
+        OR: [{ id: storeSecret }, { storeSecret } as never],
+      },
+    });
+
+    if (!merchant) {
+      return NextResponse.json({
+        merchantId: storeSecret,
+        settings: {
+          storeName: "",
+          phone: "",
+          email: "",
+          whatsappPhoneNumberId: "",
+          whatsappAccessToken: "",
+          whatsappTemplateName: "",
+          returnShippingFeeDzd: 0,
+        },
+      });
+    }
+
+    const rec = merchant as unknown as Record<string, unknown>;
+    return NextResponse.json({
+      merchantId: merchant.id,
+      settings: {
+        storeName: String(rec.storeName ?? ""),
+        phone: String(rec.phone ?? ""),
+        email: String(rec.email ?? ""),
+        whatsappPhoneNumberId: String(rec.whatsappPhoneNumberId ?? ""),
+        whatsappAccessToken: String(rec.whatsappAccessToken ?? ""),
+        whatsappTemplateName: String(rec.whatsappTemplateName ?? ""),
+        returnShippingFeeDzd: Number(rec.returnShippingFeeDzd ?? 0) || 0,
+      },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load settings" },
+      { status: 500 }
+    );
+  }
 }
 
 async function saveSettings(req: NextRequest) {
-try {
-const body = (await req.json()) as Record<string, unknown>;
-const merchantId = resolveMerchantId(req, body);
-if (merchantId.trim().length < 6) {
-  return NextResponse.json({ error: "Invalid store secret" }, { status: 401 });
-}
+  try {
+    const body = (await req.json()) as Record<string, unknown>;
+    const storeSecret = resolveStoreSecret(req, body);
+    if (!isValidSecret(storeSecret)) {
+      return NextResponse.json(
+        { error: "Invalid or missing store secret" },
+        { status: 401 }
+      );
+    }
 
-const rows = await prisma.$queryRaw<Array<{ id: string; settingsJson: string | null }>>`
-  SELECT "id", "settingsJson" FROM "Merchant" WHERE "id" = ${merchantId} LIMIT 1
-`;
-const existing = rows[0] || null;
-const cur = parseSettings(existing?.settingsJson, merchantId);
+    const existing = await prisma.merchant.findFirst({
+      where: {
+        OR: [{ id: storeSecret }, { storeSecret } as never],
+      },
+    });
 
-const nextCarrierConfigs: CarrierConfig[] = Array.isArray(body.carrierConfigs)
-  ? body.carrierConfigs.map((item) => {
-      const row = (item || {}) as Record<string, unknown>;
-      return {
-        name: String(row.name || "Carrier").trim() || "Carrier",
-        active: Boolean(row.active),
-        defaultFeeDzd: typeof row.defaultFeeDzd === "number" && !Number.isNaN(row.defaultFeeDzd) ? Math.max(0, row.defaultFeeDzd) : 500,
-      };
-    })
-  : cur.carrierConfigs;
+    const cur = (existing ?? {}) as unknown as Record<string, unknown>;
+    const storeName =
+      typeof body.storeName === "string" && body.storeName.trim()
+        ? body.storeName.trim()
+        : String(cur.storeName || "متجر الرادار الذكي");
 
-const nextFee = typeof body.returnShipFeeDzd === "number" && !Number.isNaN(body.returnShipFeeDzd) ? Math.max(0, body.returnShipFeeDzd) : cur.returnShipFeeDzd;
-const nextBlacklist = Array.isArray(body.blacklist) ? body.blacklist.map((x) => String(x || "").replace(/\D/g, "")).filter(Boolean) : cur.blacklist;
+    const email =
+      typeof body.email === "string" && body.email.trim()
+        ? body.email.trim()
+        : String(
+            cur.email ||
+              `${storeSecret.replace(/[^a-zA-Z0-9_-]/g, "_")}@smartradar.dz`
+          );
 
-const updated: MerchantSettings = {
-  merchantId,
-  carrierConfigs: nextCarrierConfigs,
-  returnShipFeeDzd: nextFee,
-  blacklist: Array.from(new Set(nextBlacklist)),
-  updatedAt: new Date().toISOString(),
-};
+    const payload: Record<string, unknown> = {
+      storeName,
+      email,
+    };
 
-const jsonStr = JSON.stringify(updated);
-const safeSlug = merchantId.replace(/[^a-zA-Z0-9_-]/g, "_");
-const email = safeSlug + "@smartradar.dz";
-const now = new Date();
+    if (typeof body.phone === "string") payload.phone = body.phone.trim();
+    if (typeof body.whatsappPhoneNumberId === "string") {
+      payload.whatsappPhoneNumberId = body.whatsappPhoneNumberId.trim();
+    }
+    if (typeof body.whatsappAccessToken === "string") {
+      payload.whatsappAccessToken = body.whatsappAccessToken.trim();
+    }
+    if (typeof body.whatsappTemplateName === "string") {
+      payload.whatsappTemplateName = body.whatsappTemplateName.trim();
+    }
+    if (body.returnShippingFeeDzd !== undefined) {
+      const fee = Number(body.returnShippingFeeDzd);
+      if (!Number.isNaN(fee)) {
+        payload.returnShippingFeeDzd = Math.max(0, Math.trunc(fee));
+      }
+    }
 
-if (existing) {
-  await prisma.$executeRaw`
-    UPDATE "Merchant"
-    SET "settingsJson" = ${jsonStr}, "updatedAt" = ${now}
-    WHERE "id" = ${merchantId}
-  `;
-} else {
-  await prisma.$executeRaw`
-    INSERT INTO "Merchant" ("id", "storeName", "email", "planName", "settingsJson", "createdAt", "updatedAt")
-    VALUES (${merchantId}, ${safeSlug}, ${email}, 'STARTER', ${jsonStr}, ${now}, ${now})
-  `;
-}
+    const saved = existing
+      ? await prisma.merchant.update({
+          where: { id: existing.id },
+          data: payload as never,
+        })
+      : await prisma.merchant.create({
+          data: {
+            id: storeSecret,
+            planName: "STARTER",
+            ...payload,
+          } as never,
+        });
 
-return NextResponse.json({ merchantId, settings: updated });
-} catch (err) {
-return NextResponse.json({ error: err instanceof Error ? err.message : "Failed to save settings" }, { status: 500 });
-}
+    const rec = saved as unknown as Record<string, unknown>;
+    return NextResponse.json({
+      merchantId: saved.id,
+      settings: {
+        storeName: String(rec.storeName ?? ""),
+        phone: String(rec.phone ?? ""),
+        email: String(rec.email ?? ""),
+        whatsappPhoneNumberId: String(rec.whatsappPhoneNumberId ?? ""),
+        whatsappAccessToken: String(rec.whatsappAccessToken ?? ""),
+        whatsappTemplateName: String(rec.whatsappTemplateName ?? ""),
+        returnShippingFeeDzd: Number(rec.returnShippingFeeDzd ?? 0) || 0,
+      },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to save settings" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(req: NextRequest) {
-return saveSettings(req);
+  return saveSettings(req);
 }
 
-export async function PATCH(req: NextRequest) {
-return saveSettings(req);
+export async function PUT(req: NextRequest) {
+  return saveSettings(req);
 }
