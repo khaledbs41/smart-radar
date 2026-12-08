@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-function resolveStoreSecret(req: NextRequest, body?: Record<string, unknown>): string {
+function resolveStoreSecret(
+  req: NextRequest,
+  body?: Record<string, unknown>
+): string {
   const headerSecret = req.headers.get("x-store-secret")?.trim();
   const bodySecret =
     typeof body?.storeSecret === "string" ? body.storeSecret.trim() : "";
@@ -11,6 +14,49 @@ function resolveStoreSecret(req: NextRequest, body?: Record<string, unknown>): s
 
 function isValidSecret(secret: string): boolean {
   return typeof secret === "string" && secret.trim().length >= 6;
+}
+
+function parseExtraSettings(rawJson: unknown): Record<string, unknown> {
+  if (typeof rawJson !== "string" || !rawJson.trim()) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function buildSettingsResponse(merchantId: string, rec: Record<string, unknown>) {
+  const extra = parseExtraSettings(rec.settingsJson);
+  const returnShipFeeDzd =
+    typeof extra.returnShipFeeDzd === "number"
+      ? extra.returnShipFeeDzd
+      : Number(extra.returnShipFeeDzd ?? 0) || 0;
+
+  return {
+    merchantId,
+    settings: {
+      storeName: String(rec.storeName ?? ""),
+      phone: String(rec.phone ?? ""),
+      email: String(rec.email ?? ""),
+      planName: String(rec.planName ?? "STARTER"),
+      whatsappEnabled: Boolean(rec.whatsappEnabled ?? false),
+      whatsappPhoneId: String(rec.whatsappPhoneId ?? ""),
+      whatsappAccessToken: String(rec.whatsappAccessToken ?? ""),
+      whatsappTemplate: String(rec.whatsappTemplate ?? ""),
+      returnShipFeeDzd,
+      carrierConfigs: Array.isArray(extra.carrierConfigs)
+        ? extra.carrierConfigs
+        : [],
+      blacklist: Array.isArray(extra.blacklist) ? extra.blacklist : [],
+      settingsJson: String(rec.settingsJson ?? ""),
+    },
+  };
 }
 
 export async function GET(req: NextRequest) {
@@ -30,33 +76,17 @@ export async function GET(req: NextRequest) {
     });
 
     if (!merchant) {
-      return NextResponse.json({
-        merchantId: storeSecret,
-        settings: {
-          storeName: "",
-          phone: "",
-          email: "",
-          whatsappPhoneNumberId: "",
-          whatsappAccessToken: "",
-          whatsappTemplateName: "",
-          returnShippingFeeDzd: 0,
-        },
-      });
+      return NextResponse.json(
+        buildSettingsResponse(storeSecret, { planName: "STARTER" })
+      );
     }
 
-    const rec = merchant as unknown as Record<string, unknown>;
-    return NextResponse.json({
-      merchantId: merchant.id,
-      settings: {
-        storeName: String(rec.storeName ?? ""),
-        phone: String(rec.phone ?? ""),
-        email: String(rec.email ?? ""),
-        whatsappPhoneNumberId: String(rec.whatsappPhoneNumberId ?? ""),
-        whatsappAccessToken: String(rec.whatsappAccessToken ?? ""),
-        whatsappTemplateName: String(rec.whatsappTemplateName ?? ""),
-        returnShippingFeeDzd: Number(rec.returnShippingFeeDzd ?? 0) || 0,
-      },
-    });
+    return NextResponse.json(
+      buildSettingsResponse(
+        merchant.id,
+        merchant as unknown as Record<string, unknown>
+      )
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load settings" },
@@ -101,21 +131,49 @@ async function saveSettings(req: NextRequest) {
       email,
     };
 
-    if (typeof body.phone === "string") payload.phone = body.phone.trim();
-    if (typeof body.whatsappPhoneNumberId === "string") {
-      payload.whatsappPhoneNumberId = body.whatsappPhoneNumberId.trim();
+    if (typeof body.phone === "string") {
+      payload.phone = body.phone.trim() || null;
+    }
+    if (typeof body.planName === "string" && body.planName.trim()) {
+      payload.planName = body.planName.trim();
+    }
+    if (typeof body.whatsappEnabled === "boolean") {
+      payload.whatsappEnabled = body.whatsappEnabled;
+    }
+    if (typeof body.whatsappPhoneId === "string") {
+      payload.whatsappPhoneId = body.whatsappPhoneId.trim() || null;
     }
     if (typeof body.whatsappAccessToken === "string") {
-      payload.whatsappAccessToken = body.whatsappAccessToken.trim();
+      payload.whatsappAccessToken = body.whatsappAccessToken.trim() || null;
     }
-    if (typeof body.whatsappTemplateName === "string") {
-      payload.whatsappTemplateName = body.whatsappTemplateName.trim();
+    if (typeof body.whatsappTemplate === "string") {
+      payload.whatsappTemplate = body.whatsappTemplate.trim() || null;
     }
-    if (body.returnShippingFeeDzd !== undefined) {
-      const fee = Number(body.returnShippingFeeDzd);
+
+    const currentExtra = parseExtraSettings(cur.settingsJson);
+    const nextExtra: Record<string, unknown> = { ...currentExtra };
+    let shouldUpdateSettingsJson = false;
+
+    if (body.returnShipFeeDzd !== undefined) {
+      const fee = Number(body.returnShipFeeDzd);
       if (!Number.isNaN(fee)) {
-        payload.returnShippingFeeDzd = Math.max(0, Math.trunc(fee));
+        nextExtra.returnShipFeeDzd = Math.max(0, Math.trunc(fee));
+        shouldUpdateSettingsJson = true;
       }
+    }
+    if (Array.isArray(body.carrierConfigs)) {
+      nextExtra.carrierConfigs = body.carrierConfigs;
+      shouldUpdateSettingsJson = true;
+    }
+    if (Array.isArray(body.blacklist)) {
+      nextExtra.blacklist = body.blacklist;
+      shouldUpdateSettingsJson = true;
+    }
+
+    if (typeof body.settingsJson === "string") {
+      payload.settingsJson = body.settingsJson.trim() || null;
+    } else if (shouldUpdateSettingsJson) {
+      payload.settingsJson = JSON.stringify(nextExtra);
     }
 
     const saved = existing
@@ -131,19 +189,12 @@ async function saveSettings(req: NextRequest) {
           } as never,
         });
 
-    const rec = saved as unknown as Record<string, unknown>;
-    return NextResponse.json({
-      merchantId: saved.id,
-      settings: {
-        storeName: String(rec.storeName ?? ""),
-        phone: String(rec.phone ?? ""),
-        email: String(rec.email ?? ""),
-        whatsappPhoneNumberId: String(rec.whatsappPhoneNumberId ?? ""),
-        whatsappAccessToken: String(rec.whatsappAccessToken ?? ""),
-        whatsappTemplateName: String(rec.whatsappTemplateName ?? ""),
-        returnShippingFeeDzd: Number(rec.returnShippingFeeDzd ?? 0) || 0,
-      },
-    });
+    return NextResponse.json(
+      buildSettingsResponse(
+        saved.id,
+        saved as unknown as Record<string, unknown>
+      )
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to save settings" },
