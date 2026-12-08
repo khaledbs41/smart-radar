@@ -59,9 +59,7 @@ export async function GET(req: NextRequest) {
     const orders = await prisma.order.findMany({
       where: { merchantId },
       include: {
-        recoveryLogs: {
-          orderBy: { createdAt: "desc" },
-        },
+        recoveryLogs: true,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -91,8 +89,10 @@ export async function POST(req: NextRequest) {
     const wilayaCode = Number(body.wilayaCode || 41);
     const wilayaName = String(body.wilayaName || "").trim() || "سوق أهراس";
     const communeName = body.communeName ? String(body.communeName).trim() : null;
-    const productSummary = String(body.productSummary || "").trim();
+    const productName = String(body.productName || body.productSummary || "").trim();
+    const productSummary = String(body.productSummary || body.productName || "").trim();
     const totalAmountDzd = Number(body.totalAmountDzd || 0);
+    const unitPriceDzd = Number(body.unitPriceDzd || totalAmountDzd);
     const carrierName = body.carrierName
       ? String(body.carrierName).trim()
       : "Yalidine";
@@ -126,6 +126,7 @@ export async function POST(req: NextRequest) {
 
     const safeWilayaCode = Number.isNaN(wilayaCode) ? 41 : Math.trunc(wilayaCode);
     const safeAmount = Math.trunc(totalAmountDzd);
+    const safeUnitPrice = Number.isNaN(unitPriceDzd) ? safeAmount : Math.trunc(unitPriceDzd);
     const risk = computeRisk({
       totalAmountDzd: safeAmount,
       wilayaCode: safeWilayaCode,
@@ -136,10 +137,12 @@ export async function POST(req: NextRequest) {
       merchantId,
       customerName,
       customerPhone,
-      wilayaCode: safeWilayaCode,
+      wilayaCode: String(safeWilayaCode),
       wilayaName,
       communeName,
+      productName: productName || productSummary,
       productSummary,
+      unitPriceDzd: safeUnitPrice,
       totalAmountDzd: safeAmount,
       status: "PENDING_CONFIRMATION",
       riskScore: risk.riskScore,
@@ -186,7 +189,7 @@ export async function PATCH(req: NextRequest) {
 
     const cur = await prisma.order.findFirst({
       where: { id: orderId, merchantId },
-      include: { recoveryLogs: { orderBy: { createdAt: "desc" } } },
+      include: { recoveryLogs: true },
     });
 
     if (!cur) {
@@ -204,7 +207,11 @@ export async function PATCH(req: NextRequest) {
     const curAttempts = typeof curRecord.recoveryAttempts === "number" ? curRecord.recoveryAttempts : 0;
     const curLastFollowUp = curRecord.lastFollowUpAt ?? null;
     const curAmount = typeof curRecord.totalAmountDzd === "number" ? curRecord.totalAmountDzd : 0;
-    const curWilayaCode = typeof curRecord.wilayaCode === "number" ? curRecord.wilayaCode : 41;
+    const rawWilayaCode = curRecord.wilayaCode;
+    const curWilayaCode =
+      typeof rawWilayaCode === "number"
+        ? rawWilayaCode
+        : Number(rawWilayaCode || 41) || 41;
 
     const nextStatus =
       typeof body.status === "string" && body.status.trim()
@@ -237,6 +244,11 @@ export async function PATCH(req: NextRequest) {
       outcome: outcomeVal,
     });
 
+    const logChannel =
+      typeof body.channel === "string" && body.channel.trim()
+        ? body.channel.trim()
+        : "DASHBOARD";
+
     const orderUpdateData = {
       status: nextStatus,
       carrierName: nextCarrier,
@@ -248,14 +260,7 @@ export async function PATCH(req: NextRequest) {
       riskLevel: risk.riskLevel,
       recoveryLogs: {
         create: {
-          channel:
-            typeof body.channel === "string" && body.channel.trim()
-              ? body.channel.trim()
-              : "DASHBOARD",
-          actionNote:
-            typeof body.actionNote === "string" && body.actionNote.trim()
-              ? body.actionNote.trim()
-              : "Order updated",
+          channel: logChannel,
           outcome: outcomeVal,
         },
       },
@@ -265,9 +270,7 @@ export async function PATCH(req: NextRequest) {
       where: { id: cur.id },
       data: orderUpdateData as never,
       include: {
-        recoveryLogs: {
-          orderBy: { createdAt: "desc" },
-        },
+        recoveryLogs: true,
       },
     });
 
