@@ -187,7 +187,7 @@ export async function POST(req: NextRequest) {
         ${merchantId},
         ${customerName},
         ${customerPhone},
-        ${String(safeWilayaCode)},
+        ${safeWilayaCode},
         ${wilayaName},
         ${commune},
         ${address},
