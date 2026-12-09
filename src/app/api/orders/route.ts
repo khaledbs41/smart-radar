@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
         ${safeAmount},
         ${"PENDING_CONFIRMATION"}::"OrderStatus",
         ${risk.riskScore},
-        ${risk.riskLevel},
+        ${risk.riskLevel}::"RiskLevel",
         ${carrierName},
         ${trackingCode},
         NOW(),
