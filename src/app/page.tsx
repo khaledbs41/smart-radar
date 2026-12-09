@@ -2007,7 +2007,7 @@ return (
                         <button
                           type="button"
                           onClick={() => toggleBlock(order.customerPhone)}
-                          disabled={savingBlacklist || showMerchantSettings || !settingsKey || settingsKey !== webhookSecret}
+                          disabled={savingBlacklist || showMerchantSettings}
                           className="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200 disabled:opacity-50"
                         >
                           {isBlocked ? t.unblock : t.block}
