@@ -81,7 +81,6 @@ export async function GET(req: NextRequest) {
         status: true,
         riskScore: true,
         riskLevel: true,
-        recoveryAttempts: true,
         carrierName: true,
         trackingCode: true,
         deliveryNote: true,
@@ -94,6 +93,7 @@ export async function GET(req: NextRequest) {
     const normalizedOrders = orders.map((order) => ({
       ...order,
       productSummary: order.productName,
+      recoveryAttempts: 0,
       recoveryLogs: [],
     }));
 
@@ -275,7 +275,6 @@ export async function PATCH(req: NextRequest) {
         id: true,
         wilayaCode: true,
         totalAmountDzd: true,
-        recoveryAttempts: true,
         status: true,
         carrierName: true,
         trackingCode: true,
@@ -291,7 +290,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     const incAttempt = Boolean(body.incrementAttempt);
-    const nextAttempts = (cur.recoveryAttempts ?? 0) + (incAttempt ? 1 : 0);
+    const nextAttempts = incAttempt ? 1 : 0;
     const rawWilayaCode = Number(cur.wilayaCode || 41);
     const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : rawWilayaCode;
 
@@ -333,7 +332,6 @@ export async function PATCH(req: NextRequest) {
         carrierName: nextCarrier,
         trackingCode: nextTracking,
         deliveryNote: nextDeliveryNote,
-        recoveryAttempts: nextAttempts,
         riskScore: risk.riskScore,
         riskLevel: risk.riskLevel,
       },
@@ -354,7 +352,6 @@ export async function PATCH(req: NextRequest) {
         status: true,
         riskScore: true,
         riskLevel: true,
-        recoveryAttempts: true,
         carrierName: true,
         trackingCode: true,
         deliveryNote: true,
@@ -368,6 +365,7 @@ export async function PATCH(req: NextRequest) {
       order: {
         ...updated,
         productSummary: updated.productName,
+        recoveryAttempts: nextAttempts,
         recoveryLogs: [],
       },
     });
