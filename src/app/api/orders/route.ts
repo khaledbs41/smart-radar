@@ -1,4 +1,5 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+﻿import { randomUUID } from "crypto";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 type RiskResult = {
@@ -137,16 +138,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await prisma.merchant.upsert({
-      where: { id: merchantId },
-      update: {},
-      create: {
-        id: merchantId,
-        storeName: "متجر جديد",
-        email: `${merchantId.replace(/[^a-zA-Z0-9_-]/g, "_")}@smartradar.dz`,
-        planName: "STARTER",
-      },
-    });
+    const fallbackEmail = `${merchantId.replace(/[^a-zA-Z0-9_-]/g, "_")}@smartradar.dz`;
+    await prisma.$executeRaw`
+      INSERT INTO "Merchant" ("id", "storeName", "email", "planName", "createdAt", "updatedAt")
+      VALUES (${merchantId}, ${"متجر جديد"}, ${fallbackEmail}, ${"STARTER"}, NOW(), NOW())
+      ON CONFLICT ("id") DO NOTHING
+    `;
 
     const safeWilayaCode = Number.isNaN(wilayaCode)
       ? 41
@@ -161,32 +158,61 @@ export async function POST(req: NextRequest) {
       recoveryAttempts: 0,
     });
 
-    const created = await prisma.order.create({
-      data: {
-        merchantId,
-        customerName,
-        customerPhone,
-        wilayaCode: String(safeWilayaCode),
-        wilayaName,
-        commune,
-        address,
-        productName,
-        quantity,
-        unitPriceDzd: safeUnitPrice,
-        shippingFeeDzd,
-        totalAmountDzd: safeAmount,
-        status: "PENDING_CONFIRMATION",
-        riskScore: risk.riskScore,
-        riskLevel: risk.riskLevel,
-        carrierName,
-        trackingCode,
-      },
-      include: {
-        recoveryLogs: true,
-      },
-    });
+    const orderId = randomUUID();
+    const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      INSERT INTO "Order" (
+        "id",
+        "merchantId",
+        "customerName",
+        "customerPhone",
+        "wilayaCode",
+        "wilayaName",
+        "commune",
+        "address",
+        "productName",
+        "quantity",
+        "unitPriceDzd",
+        "shippingFeeDzd",
+        "totalAmountDzd",
+        "status",
+        "riskScore",
+        "riskLevel",
+        "carrierName",
+        "trackingCode",
+        "createdAt",
+        "updatedAt"
+      )
+      VALUES (
+        ${orderId},
+        ${merchantId},
+        ${customerName},
+        ${customerPhone},
+        ${String(safeWilayaCode)},
+        ${wilayaName},
+        ${commune},
+        ${address},
+        ${productName},
+        ${quantity},
+        ${safeUnitPrice},
+        ${shippingFeeDzd},
+        ${safeAmount},
+        ${"PENDING_CONFIRMATION"},
+        ${risk.riskScore},
+        ${risk.riskLevel},
+        ${carrierName},
+        ${trackingCode},
+        NOW(),
+        NOW()
+      )
+      RETURNING *
+    `;
 
-    return NextResponse.json({ merchantId, order: created }, { status: 201 });
+    const createdOrder = {
+      ...(rows[0] ?? { id: orderId }),
+      recoveryLogs: [],
+    };
+
+    return NextResponse.json({ merchantId, order: createdOrder }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to create order" },
