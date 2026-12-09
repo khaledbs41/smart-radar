@@ -252,19 +252,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
     }
 
-    const cur = await prisma.order.findFirst({
-      where: { id: orderId, merchantId },
-      select: {
-        id: true,
-        wilayaCode: true,
-        totalAmountDzd: true,
-        status: true,
-        carrierName: true,
-        trackingCode: true,
-        deliveryNote: true,
-      },
-    });
+    const existingRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT *
+      FROM "Order"
+      WHERE "id" = ${orderId} AND "merchantId" = ${merchantId}
+      LIMIT 1
+    `;
 
+    const cur = existingRows[0];
     if (!cur) {
       return NextResponse.json(
         { error: "Order not found for this merchant" },
@@ -273,86 +268,74 @@ export async function PATCH(req: NextRequest) {
     }
 
     const incAttempt = Boolean(body.incrementAttempt);
-    const nextAttempts = incAttempt ? 1 : 0;
-    const rawWilayaCode = Number(cur.wilayaCode || 41);
-    const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : rawWilayaCode;
+    const currentAttempts = Number(cur.recoveryAttempts ?? 0);
+    const nextAttempts =
+      (Number.isNaN(currentAttempts) ? 0 : currentAttempts) +
+      (incAttempt ? 1 : 0);
 
+    const rawWilayaCode = Number(cur.wilayaCode || 41);
+    const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : Math.trunc(rawWilayaCode);
+    const currentTotal = Number(cur.totalAmountDzd || 0);
+    const safeTotal = Number.isNaN(currentTotal) ? 0 : Math.trunc(currentTotal);
+
+    const currentStatus = String(cur.status || "PENDING_CONFIRMATION");
     const nextStatus =
       typeof body.status === "string" && body.status.trim()
-        ? (body.status.trim() as typeof cur.status)
-        : cur.status;
+        ? body.status.trim()
+        : currentStatus;
+
+    const currentCarrier =
+      typeof cur.carrierName === "string" ? cur.carrierName : null;
     const nextCarrier =
       typeof body.carrierName === "string"
         ? body.carrierName.trim() || null
-        : cur.carrierName;
+        : currentCarrier;
+
+    const currentTracking =
+      typeof cur.trackingCode === "string" ? cur.trackingCode : null;
     const nextTracking =
       typeof body.trackingCode === "string"
         ? body.trackingCode.trim() || null
-        : cur.trackingCode;
+        : currentTracking;
+
+    const currentNote =
+      typeof cur.deliveryNote === "string" ? cur.deliveryNote : null;
     const nextDeliveryNote =
       typeof body.deliveryNote === "string"
         ? body.deliveryNote.trim() || null
         : typeof body.confirmationNotes === "string"
           ? body.confirmationNotes.trim() || null
-          : cur.deliveryNote;
+          : currentNote;
 
     const outcomeVal =
       typeof body.outcome === "string" && body.outcome.trim()
         ? body.outcome.trim()
-        : String(nextStatus);
+        : nextStatus;
 
     const risk = computeRisk({
-      totalAmountDzd: cur.totalAmountDzd,
+      totalAmountDzd: safeTotal,
       wilayaCode: safeWilayaCode,
       recoveryAttempts: nextAttempts,
       outcome: outcomeVal,
     });
 
-    const updated = await prisma.order.update({
-      where: { id: cur.id },
-      data: {
-        status: nextStatus,
-        carrierName: nextCarrier,
-        trackingCode: nextTracking,
-        deliveryNote: nextDeliveryNote,
-        riskScore: risk.riskScore,
-        riskLevel: risk.riskLevel,
-      },
-      select: {
-        id: true,
-        merchantId: true,
-        customerName: true,
-        customerPhone: true,
-        wilayaCode: true,
-        wilayaName: true,
-        commune: true,
-        address: true,
-        productName: true,
-        quantity: true,
-        unitPriceDzd: true,
-        shippingFeeDzd: true,
-        totalAmountDzd: true,
-        status: true,
-        riskScore: true,
-        riskLevel: true,
-        carrierName: true,
-        trackingCode: true,
-        deliveryNote: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
+    const updatedRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      UPDATE "Order"
+      SET
+        "status" = ${nextStatus}::"OrderStatus",
+        "carrierName" = ${nextCarrier},
+        "trackingCode" = ${nextTracking},
+        "deliveryNote" = ${nextDeliveryNote},
+        "recoveryAttempts" = ${nextAttempts},
+        "riskScore" = ${risk.riskScore},
+        "riskLevel" = ${risk.riskLevel}::"RiskLevel",
+        "updatedAt" = NOW()
+      WHERE "id" = ${orderId} AND "merchantId" = ${merchantId}
+      RETURNING *
+    `;
 
-    return NextResponse.json({
-      merchantId,
-      order: {
-        ...updated,
-        wilayaCode: String(updated.wilayaCode ?? ""),
-        productSummary: updated.productName,
-        recoveryAttempts: nextAttempts,
-        recoveryLogs: [],
-      },
-    });
+    const updatedOrder = normalizeOrderRow(updatedRows[0] ?? { ...cur, id: orderId });
+    return NextResponse.json({ merchantId, order: updatedOrder });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to update order" },
