@@ -104,8 +104,8 @@ export async function POST(req: NextRequest) {
       typeof body.address === "string" && body.address.trim()
         ? body.address.trim()
         : null;
-    const productName = String(
-      body.productName || body.productSummary || ""
+    const productSummary = String(
+      body.productSummary || body.productName || ""
     ).trim();
     const quantityRaw = Number(body.quantity ?? 1);
     const quantity =
@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
     if (
       !customerName ||
       !customerPhone ||
-      !productName ||
+      !productSummary ||
       Number.isNaN(totalAmountDzd) ||
       totalAmountDzd <= 0
     ) {
@@ -152,6 +152,9 @@ export async function POST(req: NextRequest) {
     const safeUnitPrice = Number.isNaN(unitPriceDzd)
       ? safeAmount
       : Math.trunc(unitPriceDzd);
+    const safeCommune = commune || "غير محدد";
+    const safeAddress = address || safeCommune;
+    const safeTracking = trackingCode || "";
     const risk = computeRisk({
       totalAmountDzd: safeAmount,
       wilayaCode: safeWilayaCode,
@@ -169,7 +172,7 @@ export async function POST(req: NextRequest) {
         "wilayaName",
         "commune",
         "address",
-        "productName",
+        "productSummary",
         "quantity",
         "unitPriceDzd",
         "shippingFeeDzd",
@@ -177,6 +180,7 @@ export async function POST(req: NextRequest) {
         "status",
         "riskScore",
         "riskLevel",
+        "recoveryAttempts",
         "carrierName",
         "trackingCode",
         "createdAt",
@@ -189,9 +193,9 @@ export async function POST(req: NextRequest) {
         ${customerPhone},
         ${safeWilayaCode},
         ${wilayaName},
-        ${commune},
-        ${address},
-        ${productName},
+        ${safeCommune},
+        ${safeAddress},
+        ${productSummary},
         ${quantity},
         ${safeUnitPrice},
         ${shippingFeeDzd},
@@ -199,8 +203,9 @@ export async function POST(req: NextRequest) {
         ${"PENDING_CONFIRMATION"}::"OrderStatus",
         ${risk.riskScore},
         ${risk.riskLevel}::"RiskLevel",
+        ${0},
         ${carrierName},
-        ${trackingCode},
+        ${safeTracking},
         NOW(),
         NOW()
       )
