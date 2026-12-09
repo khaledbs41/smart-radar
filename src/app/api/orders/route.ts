@@ -6,7 +6,10 @@ type RiskResult = {
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
 };
 
-function resolveMerchantId(req: NextRequest, body?: Record<string, unknown>): string {
+function resolveMerchantId(
+  req: NextRequest,
+  body?: Record<string, unknown>
+): string {
   const headerSecret = req.headers.get("x-store-secret")?.trim();
   const bodySecret =
     typeof body?.storeSecret === "string" ? body.storeSecret.trim() : "";
@@ -28,7 +31,9 @@ function computeRisk(params: {
   if (params.totalAmountDzd >= 15000) score += 25;
   else if (params.totalAmountDzd >= 8000) score += 12;
 
-  const remoteWilayas = [1, 3, 7, 8, 11, 30, 32, 33, 37, 45, 47, 50, 52, 53, 55, 56, 57, 58];
+  const remoteWilayas = [
+    1, 3, 7, 8, 11, 30, 32, 33, 37, 45, 47, 50, 52, 53, 55, 56, 57, 58,
+  ];
   if (remoteWilayas.includes(params.wilayaCode)) score += 15;
 
   const attempts = params.recoveryAttempts ?? 0;
@@ -88,11 +93,30 @@ export async function POST(req: NextRequest) {
     const customerPhone = String(body.customerPhone || "").trim();
     const wilayaCode = Number(body.wilayaCode || 41);
     const wilayaName = String(body.wilayaName || "").trim() || "سوق أهراس";
-    const communeName = body.communeName ? String(body.communeName).trim() : null;
-    const productName = String(body.productName || body.productSummary || "").trim();
-    const productSummary = String(body.productSummary || body.productName || "").trim();
+    const commune =
+      typeof body.communeName === "string" && body.communeName.trim()
+        ? body.communeName.trim()
+        : typeof body.commune === "string" && body.commune.trim()
+          ? body.commune.trim()
+          : null;
+    const address =
+      typeof body.address === "string" && body.address.trim()
+        ? body.address.trim()
+        : null;
+    const productName = String(
+      body.productName || body.productSummary || ""
+    ).trim();
+    const quantityRaw = Number(body.quantity ?? 1);
+    const quantity =
+      Number.isNaN(quantityRaw) || quantityRaw <= 0
+        ? 1
+        : Math.trunc(quantityRaw);
     const totalAmountDzd = Number(body.totalAmountDzd || 0);
     const unitPriceDzd = Number(body.unitPriceDzd || totalAmountDzd);
+    const shippingFeeRaw = Number(body.shippingFeeDzd ?? 0);
+    const shippingFeeDzd = Number.isNaN(shippingFeeRaw)
+      ? 0
+      : Math.max(0, Math.trunc(shippingFeeRaw));
     const carrierName = body.carrierName
       ? String(body.carrierName).trim()
       : "Yalidine";
@@ -103,7 +127,7 @@ export async function POST(req: NextRequest) {
     if (
       !customerName ||
       !customerPhone ||
-      !productSummary ||
+      !productName ||
       Number.isNaN(totalAmountDzd) ||
       totalAmountDzd <= 0
     ) {
@@ -124,36 +148,39 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    const safeWilayaCode = Number.isNaN(wilayaCode) ? 41 : Math.trunc(wilayaCode);
+    const safeWilayaCode = Number.isNaN(wilayaCode)
+      ? 41
+      : Math.trunc(wilayaCode);
     const safeAmount = Math.trunc(totalAmountDzd);
-    const safeUnitPrice = Number.isNaN(unitPriceDzd) ? safeAmount : Math.trunc(unitPriceDzd);
+    const safeUnitPrice = Number.isNaN(unitPriceDzd)
+      ? safeAmount
+      : Math.trunc(unitPriceDzd);
     const risk = computeRisk({
       totalAmountDzd: safeAmount,
       wilayaCode: safeWilayaCode,
       recoveryAttempts: 0,
     });
 
-    const orderCreateData = {
-      merchantId,
-      customerName,
-      customerPhone,
-      wilayaCode: String(safeWilayaCode),
-      wilayaName,
-      communeName,
-      productName: productName || productSummary,
-      productSummary,
-      unitPriceDzd: safeUnitPrice,
-      totalAmountDzd: safeAmount,
-      status: "PENDING_CONFIRMATION",
-      riskScore: risk.riskScore,
-      riskLevel: risk.riskLevel,
-      carrierName,
-      trackingCode,
-      recoveryAttempts: 0,
-    };
-
     const created = await prisma.order.create({
-      data: orderCreateData as never,
+      data: {
+        merchantId,
+        customerName,
+        customerPhone,
+        wilayaCode: String(safeWilayaCode),
+        wilayaName,
+        commune,
+        address,
+        productName,
+        quantity,
+        unitPriceDzd: safeUnitPrice,
+        shippingFeeDzd,
+        totalAmountDzd: safeAmount,
+        status: "PENDING_CONFIRMATION",
+        riskScore: risk.riskScore,
+        riskLevel: risk.riskLevel,
+        carrierName,
+        trackingCode,
+      },
       include: {
         recoveryLogs: true,
       },
@@ -181,10 +208,7 @@ export async function PATCH(req: NextRequest) {
 
     const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
     if (!orderId) {
-      return NextResponse.json(
-        { error: "Missing orderId" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
     }
 
     const cur = await prisma.order.findFirst({
@@ -199,47 +223,38 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const curRecord = cur as unknown as Record<string, unknown>;
-    const curStatus = typeof curRecord.status === "string" ? curRecord.status : "PENDING_CONFIRMATION";
-    const curCarrier = typeof curRecord.carrierName === "string" ? curRecord.carrierName : null;
-    const curTracking = typeof curRecord.trackingCode === "string" ? curRecord.trackingCode : null;
-    const curNotes = typeof curRecord.confirmationNotes === "string" ? curRecord.confirmationNotes : null;
-    const curAttempts = typeof curRecord.recoveryAttempts === "number" ? curRecord.recoveryAttempts : 0;
-    const curLastFollowUp = curRecord.lastFollowUpAt ?? null;
-    const curAmount = typeof curRecord.totalAmountDzd === "number" ? curRecord.totalAmountDzd : 0;
-    const rawWilayaCode = curRecord.wilayaCode;
-    const curWilayaCode =
-      typeof rawWilayaCode === "number"
-        ? rawWilayaCode
-        : Number(rawWilayaCode || 41) || 41;
+    const incAttempt = Boolean(body.incrementAttempt);
+    const nextAttempts = (cur.recoveryLogs?.length ?? 0) + (incAttempt ? 1 : 0);
+    const rawWilayaCode = Number(cur.wilayaCode || 41);
+    const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : rawWilayaCode;
 
     const nextStatus =
       typeof body.status === "string" && body.status.trim()
-        ? body.status.trim()
-        : curStatus;
+        ? (body.status.trim() as typeof cur.status)
+        : cur.status;
     const nextCarrier =
       typeof body.carrierName === "string"
         ? body.carrierName.trim() || null
-        : curCarrier;
+        : cur.carrierName;
     const nextTracking =
       typeof body.trackingCode === "string"
         ? body.trackingCode.trim() || null
-        : curTracking;
-    const nextNotes =
-      typeof body.confirmationNotes === "string"
-        ? body.confirmationNotes
-        : curNotes;
+        : cur.trackingCode;
+    const nextDeliveryNote =
+      typeof body.deliveryNote === "string"
+        ? body.deliveryNote.trim() || null
+        : typeof body.confirmationNotes === "string"
+          ? body.confirmationNotes.trim() || null
+          : cur.deliveryNote;
 
-    const incAttempt = Boolean(body.incrementAttempt);
-    const nextAttempts = curAttempts + (incAttempt ? 1 : 0);
     const outcomeVal =
       typeof body.outcome === "string" && body.outcome.trim()
         ? body.outcome.trim()
-        : nextStatus;
+        : String(nextStatus);
 
     const risk = computeRisk({
-      totalAmountDzd: curAmount,
-      wilayaCode: curWilayaCode,
+      totalAmountDzd: cur.totalAmountDzd,
+      wilayaCode: safeWilayaCode,
       recoveryAttempts: nextAttempts,
       outcome: outcomeVal,
     });
@@ -249,26 +264,28 @@ export async function PATCH(req: NextRequest) {
         ? body.channel.trim()
         : "DASHBOARD";
 
-    const orderUpdateData = {
-      status: nextStatus,
-      carrierName: nextCarrier,
-      trackingCode: nextTracking,
-      confirmationNotes: nextNotes,
-      recoveryAttempts: nextAttempts,
-      lastFollowUpAt: incAttempt ? new Date() : curLastFollowUp,
-      riskScore: risk.riskScore,
-      riskLevel: risk.riskLevel,
-      recoveryLogs: {
-        create: {
-          channel: logChannel,
-          outcome: outcomeVal,
-        },
-      },
-    };
+    const logMessage =
+      typeof body.message === "string" && body.message.trim()
+        ? body.message.trim()
+        : nextDeliveryNote || `Updated order (${outcomeVal})`;
 
     const updated = await prisma.order.update({
       where: { id: cur.id },
-      data: orderUpdateData as never,
+      data: {
+        status: nextStatus,
+        carrierName: nextCarrier,
+        trackingCode: nextTracking,
+        deliveryNote: nextDeliveryNote,
+        riskScore: risk.riskScore,
+        riskLevel: risk.riskLevel,
+        recoveryLogs: {
+          create: {
+            channel: logChannel,
+            message: logMessage,
+            outcome: outcomeVal,
+          },
+        },
+      },
       include: {
         recoveryLogs: true,
       },
