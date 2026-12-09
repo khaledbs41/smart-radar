@@ -65,7 +65,15 @@ export async function GET(req: NextRequest) {
     const orders = await prisma.order.findMany({
       where: { merchantId },
       include: {
-        recoveryLogs: true,
+        recoveryLogs: {
+          select: {
+            id: true,
+            orderId: true,
+            channel: true,
+            outcome: true,
+            createdAt: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
