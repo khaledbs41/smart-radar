@@ -70,9 +70,7 @@ export async function GET(req: NextRequest) {
     }
 
     const merchant = await prisma.merchant.findFirst({
-      where: {
-        OR: [{ id: storeSecret }, { storeSecret } as never],
-      },
+      where: { id: storeSecret },
     });
 
     if (!merchant) {
@@ -107,9 +105,7 @@ async function saveSettings(req: NextRequest) {
     }
 
     const existing = await prisma.merchant.findFirst({
-      where: {
-        OR: [{ id: storeSecret }, { storeSecret } as never],
-      },
+      where: { id: storeSecret },
     });
 
     const cur = (existing ?? {}) as unknown as Record<string, unknown>;
