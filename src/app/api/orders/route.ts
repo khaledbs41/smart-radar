@@ -64,21 +64,40 @@ export async function GET(req: NextRequest) {
 
     const orders = await prisma.order.findMany({
       where: { merchantId },
-      include: {
-        recoveryLogs: {
-          select: {
-            id: true,
-            orderId: true,
-            channel: true,
-            outcome: true,
-            createdAt: true,
-          },
-        },
+      select: {
+        id: true,
+        merchantId: true,
+        customerName: true,
+        customerPhone: true,
+        wilayaCode: true,
+        wilayaName: true,
+        commune: true,
+        address: true,
+        productName: true,
+        quantity: true,
+        unitPriceDzd: true,
+        shippingFeeDzd: true,
+        totalAmountDzd: true,
+        status: true,
+        riskScore: true,
+        riskLevel: true,
+        recoveryAttempts: true,
+        carrierName: true,
+        trackingCode: true,
+        deliveryNote: true,
+        createdAt: true,
+        updatedAt: true,
       },
       orderBy: { createdAt: "desc" },
     });
 
-    return NextResponse.json({ merchantId, orders });
+    const normalizedOrders = orders.map((order) => ({
+      ...order,
+      productSummary: order.productName,
+      recoveryLogs: [],
+    }));
+
+    return NextResponse.json({ merchantId, orders: normalizedOrders });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load orders" },
@@ -252,7 +271,16 @@ export async function PATCH(req: NextRequest) {
 
     const cur = await prisma.order.findFirst({
       where: { id: orderId, merchantId },
-      include: { recoveryLogs: true },
+      select: {
+        id: true,
+        wilayaCode: true,
+        totalAmountDzd: true,
+        recoveryAttempts: true,
+        status: true,
+        carrierName: true,
+        trackingCode: true,
+        deliveryNote: true,
+      },
     });
 
     if (!cur) {
@@ -263,7 +291,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     const incAttempt = Boolean(body.incrementAttempt);
-    const nextAttempts = (cur.recoveryLogs?.length ?? 0) + (incAttempt ? 1 : 0);
+    const nextAttempts = (cur.recoveryAttempts ?? 0) + (incAttempt ? 1 : 0);
     const rawWilayaCode = Number(cur.wilayaCode || 41);
     const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : rawWilayaCode;
 
@@ -298,16 +326,6 @@ export async function PATCH(req: NextRequest) {
       outcome: outcomeVal,
     });
 
-    const logChannel =
-      typeof body.channel === "string" && body.channel.trim()
-        ? body.channel.trim()
-        : "DASHBOARD";
-
-    const logMessage =
-      typeof body.message === "string" && body.message.trim()
-        ? body.message.trim()
-        : nextDeliveryNote || `Updated order (${outcomeVal})`;
-
     const updated = await prisma.order.update({
       where: { id: cur.id },
       data: {
@@ -315,22 +333,44 @@ export async function PATCH(req: NextRequest) {
         carrierName: nextCarrier,
         trackingCode: nextTracking,
         deliveryNote: nextDeliveryNote,
+        recoveryAttempts: nextAttempts,
         riskScore: risk.riskScore,
         riskLevel: risk.riskLevel,
-        recoveryLogs: {
-          create: {
-            channel: logChannel,
-            message: logMessage,
-            outcome: outcomeVal,
-          },
-        },
       },
-      include: {
-        recoveryLogs: true,
+      select: {
+        id: true,
+        merchantId: true,
+        customerName: true,
+        customerPhone: true,
+        wilayaCode: true,
+        wilayaName: true,
+        commune: true,
+        address: true,
+        productName: true,
+        quantity: true,
+        unitPriceDzd: true,
+        shippingFeeDzd: true,
+        totalAmountDzd: true,
+        status: true,
+        riskScore: true,
+        riskLevel: true,
+        recoveryAttempts: true,
+        carrierName: true,
+        trackingCode: true,
+        deliveryNote: true,
+        createdAt: true,
+        updatedAt: true,
       },
     });
 
-    return NextResponse.json({ merchantId, order: updated });
+    return NextResponse.json({
+      merchantId,
+      order: {
+        ...updated,
+        productSummary: updated.productName,
+        recoveryLogs: [],
+      },
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to update order" },
