@@ -698,7 +698,8 @@ try {
 
 async function toggleBlock(phone: string) {
 const d = cleanDigits(phone);
-if (!d || savingBlacklist || !webhookSecret || settingsKey !== webhookSecret) return;
+const secret = webhookSecret || settingsKey;
+if (!d || savingBlacklist || !secret) return;
 const next = blacklist.includes(d) ? blacklist.filter((item) => item !== d) : [...blacklist, d];
 setSavingBlacklist(true);
 setErrorMsg(null);
