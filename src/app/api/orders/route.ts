@@ -52,6 +52,20 @@ function computeRisk(params: {
   return { riskScore: clamped, riskLevel };
 }
 
+function normalizeOrderRow(row: Record<string, unknown>) {
+  const productSummary = String(row.productSummary ?? row.productName ?? "");
+  return {
+    ...row,
+    wilayaCode:
+      row.wilayaCode === null || row.wilayaCode === undefined
+        ? ""
+        : String(row.wilayaCode),
+    productSummary,
+    recoveryAttempts: Number(row.recoveryAttempts ?? 0),
+    recoveryLogs: [],
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const merchantId = resolveMerchantId(req);
@@ -62,42 +76,15 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const orders = await prisma.order.findMany({
-      where: { merchantId },
-      select: {
-        id: true,
-        merchantId: true,
-        customerName: true,
-        customerPhone: true,
-        wilayaCode: true,
-        wilayaName: true,
-        commune: true,
-        address: true,
-        productName: true,
-        quantity: true,
-        unitPriceDzd: true,
-        shippingFeeDzd: true,
-        totalAmountDzd: true,
-        status: true,
-        riskScore: true,
-        riskLevel: true,
-        carrierName: true,
-        trackingCode: true,
-        deliveryNote: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT *
+      FROM "Order"
+      WHERE "merchantId" = ${merchantId}
+      ORDER BY "createdAt" DESC
+    `;
 
-    const normalizedOrders = orders.map((order) => ({
-      ...order,
-      productSummary: order.productName,
-      recoveryAttempts: 0,
-      recoveryLogs: [],
-    }));
-
-    return NextResponse.json({ merchantId, orders: normalizedOrders });
+    const orders = rows.map(normalizeOrderRow);
+    return NextResponse.json({ merchantId, orders });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load orders" },
@@ -239,11 +226,7 @@ export async function POST(req: NextRequest) {
       RETURNING *
     `;
 
-    const createdOrder = {
-      ...(rows[0] ?? { id: orderId }),
-      recoveryLogs: [],
-    };
-
+    const createdOrder = normalizeOrderRow(rows[0] ?? { id: orderId });
     return NextResponse.json({ merchantId, order: createdOrder }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
@@ -364,6 +347,7 @@ export async function PATCH(req: NextRequest) {
       merchantId,
       order: {
         ...updated,
+        wilayaCode: String(updated.wilayaCode ?? ""),
         productSummary: updated.productName,
         recoveryAttempts: nextAttempts,
         recoveryLogs: [],
