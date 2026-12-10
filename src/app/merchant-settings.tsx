@@ -21,6 +21,7 @@ export type BlacklistEntry = string;
 export type MerchantSettingsData = {
   merchantId?: string;
   storeName?: string;
+  whatsappPhone?: string;
   whatsappEnabled?: boolean;
   whatsappPhoneId?: string;
   whatsappAccessToken?: string;
@@ -46,6 +47,27 @@ type MerchantSettingsProps = {
 };
 
 const DEFAULT_WHATSAPP_TEMPLATE = "cod_no_answer_ar";
+
+function formatWhatsappPhone(raw: string): string {
+  const cleaned = String(raw ?? "")
+    .replace(/[^\d+]/g, "")
+    .trim();
+  if (!cleaned) return "";
+
+  if (cleaned.startsWith("+")) {
+    return cleaned;
+  }
+  if (cleaned.startsWith("00")) {
+    return `+${cleaned.slice(2)}`;
+  }
+  if (/^(05|06|07)\d{8}$/.test(cleaned)) {
+    return `+213${cleaned.slice(1)}`;
+  }
+  if (/^213(5|6|7)\d{8}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  return cleaned;
+}
 
 function normalizeCarrierConfigs(raw: unknown): CarrierConfigItem[] {
   if (!Array.isArray(raw)) return [];
@@ -105,9 +127,16 @@ function buildDraft(
   const rawFee = Number(source?.returnShipFeeDzd ?? 0);
   const resolvedFee = Number.isNaN(rawFee) ? 0 : rawFee;
 
+  const rawPhone = String(
+    source?.whatsappPhone ??
+      (source as Record<string, unknown> | null | undefined)?.whatsappNumber ??
+      ""
+  ).trim();
+
   return {
     merchantId: String(source?.merchantId ?? fallbackSecret ?? "").trim(),
     storeName: String(source?.storeName ?? "").trim(),
+    whatsappPhone: formatWhatsappPhone(rawPhone),
     whatsappEnabled: enabled,
     whatsappPhoneId: String(source?.whatsappPhoneId ?? "").trim(),
     whatsappAccessToken: String(source?.whatsappAccessToken ?? "").trim(),
@@ -230,6 +259,7 @@ export function MerchantSettings({
       return;
     }
 
+    const formattedPhone = formatWhatsappPhone(draft.whatsappPhone ?? "");
     const resolvedTemplate =
       String(draft.whatsappTemplate ?? "").trim() || DEFAULT_WHATSAPP_TEMPLATE;
 
@@ -239,6 +269,7 @@ export function MerchantSettings({
     const payloadToSave: MerchantSettingsData = {
       ...draft,
       merchantId: resolvedSecret,
+      whatsappPhone: formattedPhone,
       whatsappPhoneId: String(draft.whatsappPhoneId ?? "").trim(),
       whatsappAccessToken: String(draft.whatsappAccessToken ?? "").trim(),
       whatsappTemplate: resolvedTemplate,
@@ -256,6 +287,7 @@ export function MerchantSettings({
         },
         body: JSON.stringify({
           ...payloadToSave,
+          whatsappNumber: formattedPhone,
           storeSecret: resolvedSecret,
         }),
       });
@@ -275,7 +307,7 @@ export function MerchantSettings({
       }
 
       setDraft(payloadToSave);
-      setStatusMessage("تم حفظ إعدادات الواتساب بنجاح.");
+      setStatusMessage("تم حفظ رقم الواتساب وإعدادات المتابعة بنجاح.");
       onSaved?.(payloadToSave);
     } catch (err) {
       setErrorMessage(
@@ -302,7 +334,7 @@ export function MerchantSettings({
             إعدادات متابعة الطلبات عبر واتساب
           </h2>
           <p className="text-xs text-slate-400 sm:text-sm">
-            متابعة الزبون تلقائياً عبر واتساب لرفع نسبة تأكيد واسترجاع الطلبات دون تعقيد.
+            أدخل رقم واتساب متجرك وفعّل الإرسال التلقائي ليتم متابعة الزبون حسب حالة الطلب دون تدخل منك.
           </p>
         </div>
 
@@ -346,6 +378,35 @@ export function MerchantSettings({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <label
+            htmlFor="whatsappPhone"
+            className="block text-xs font-semibold text-emerald-300"
+          >
+            رقم واتساب المتجر
+          </label>
+          <input
+            id="whatsappPhone"
+            type="tel"
+            dir="ltr"
+            value={draft.whatsappPhone ?? ""}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, whatsappPhone: e.target.value }))
+            }
+            onBlur={() =>
+              setDraft((prev) => ({
+                ...prev,
+                whatsappPhone: formatWhatsappPhone(prev.whatsappPhone ?? ""),
+              }))
+            }
+            placeholder="+213 550 00 00 00"
+            className="w-full rounded-lg border border-emerald-500/40 bg-slate-950/90 px-3 py-2 text-left text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+          />
+          <p className="text-xs text-slate-400">
+            يُربط بمتجرك لمتابعة الطلبات تلقائياً دون تعقيد.
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label
             htmlFor="whatsappTemplate"
             className="block text-xs font-medium text-slate-300"
           >
@@ -362,18 +423,18 @@ export function MerchantSettings({
             className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
           />
         </div>
-
-        {draft.storeName ? (
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300">
-              المتجر
-            </label>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-sm text-slate-200">
-              {draft.storeName}
-            </div>
-          </div>
-        ) : null}
       </div>
+
+      {draft.storeName ? (
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-slate-300">
+            المتجر
+          </label>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-sm text-slate-200">
+            {draft.storeName}
+          </div>
+        </div>
+      ) : null}
 
       <details className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
         <summary className="cursor-pointer text-xs font-semibold text-violet-300 transition hover:text-violet-200">
