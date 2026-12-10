@@ -1,10 +1,18 @@
-﻿import { randomUUID } from "crypto";
+﻿import { sendWhatsAppTemplateMessage } from "@/lib/whatsapp";
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 type RiskResult = {
   riskScore: number;
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
+};
+
+type MerchantWhatsAppRow = {
+  whatsappEnabled?: boolean | null;
+  whatsappPhoneId?: string | null;
+  whatsappAccessToken?: string | null;
+  whatsappTemplate?: string | null;
 };
 
 function resolveMerchantId(
@@ -335,6 +343,65 @@ export async function PATCH(req: NextRequest) {
     `;
 
     const updatedOrder = normalizeOrderRow(updatedRows[0] ?? { ...cur, id: orderId });
+    const updatedRecord: Record<string, unknown> = updatedOrder;
+    const curRecord: Record<string, unknown> = cur;
+
+    const triggerStatuses = new Set([
+      "NO_ANSWER",
+      "CANCELLED",
+      "مرتجع",
+      "ملغى",
+      "عدم الرد",
+    ]);
+    const normalizedStatus = String(
+      updatedRecord.status ?? curRecord.status ?? nextStatus
+    ).trim();
+
+    if (triggerStatuses.has(normalizedStatus)) {
+      try {
+        const merchantRows = await prisma.$queryRaw<Array<MerchantWhatsAppRow>>`
+          SELECT
+            "whatsappEnabled",
+            "whatsappPhoneId",
+            "whatsappAccessToken",
+            "whatsappTemplate"
+          FROM "Merchant"
+          WHERE "id" = ${merchantId}
+          LIMIT 1
+        `;
+        const merchant = merchantRows[0];
+
+        if (
+          merchant?.whatsappEnabled &&
+          merchant.whatsappPhoneId &&
+          merchant.whatsappAccessToken &&
+          merchant.whatsappTemplate
+        ) {
+          const customerPhone = String(
+            updatedRecord.customerPhone ??
+              curRecord.customerPhone ??
+              updatedRecord.phone ??
+              curRecord.phone ??
+              ""
+          );
+
+          const waResult = await sendWhatsAppTemplateMessage({
+            phoneNumberId: String(merchant.whatsappPhoneId),
+            accessToken: String(merchant.whatsappAccessToken),
+            toPhone: customerPhone,
+            templateName: String(merchant.whatsappTemplate),
+            languageCode: "ar",
+          });
+
+          if (!waResult.ok) {
+            console.warn("WhatsApp auto-send failed:", waResult.error);
+          }
+        }
+      } catch (waError) {
+        console.warn("WhatsApp automation error:", waError);
+      }
+    }
+
     return NextResponse.json({ merchantId, order: updatedOrder });
   } catch (err) {
     return NextResponse.json(
