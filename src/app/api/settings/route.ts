@@ -31,6 +31,16 @@ function parseExtraSettings(rawJson: unknown): Record<string, unknown> {
   }
 }
 
+function extractBlacklist(extra: Record<string, unknown>): unknown[] {
+  if (Array.isArray(extra.blacklist)) {
+    return extra.blacklist;
+  }
+  if (Array.isArray(extra.blockedPhones)) {
+    return extra.blockedPhones;
+  }
+  return [];
+}
+
 function buildSettingsResponse(merchantId: string, rec: Record<string, unknown>) {
   const extra = parseExtraSettings(rec.settingsJson);
   const returnShipFeeDzd =
@@ -53,7 +63,7 @@ function buildSettingsResponse(merchantId: string, rec: Record<string, unknown>)
       carrierConfigs: Array.isArray(extra.carrierConfigs)
         ? extra.carrierConfigs
         : [],
-      blacklist: Array.isArray(extra.blacklist) ? extra.blacklist : [],
+      blacklist: extractBlacklist(extra),
       settingsJson: String(rec.settingsJson ?? ""),
     },
   };
@@ -166,8 +176,18 @@ async function saveSettings(req: NextRequest) {
       shouldUpdateSettingsJson = true;
     }
 
-    if (typeof body.settingsJson === "string") {
-      payload.settingsJson = body.settingsJson.trim() || null;
+    if (typeof body.settingsJson === "string" && body.settingsJson.trim()) {
+      const parsedBodyJson = parseExtraSettings(body.settingsJson);
+      const mergedExtra: Record<string, unknown> = {
+        ...nextExtra,
+        ...parsedBodyJson,
+      };
+      if (Array.isArray(body.blacklist)) {
+        mergedExtra.blacklist = body.blacklist;
+      }
+      payload.settingsJson = JSON.stringify(mergedExtra);
+    } else if (typeof body.settingsJson === "string") {
+      payload.settingsJson = null;
     } else if (shouldUpdateSettingsJson) {
       payload.settingsJson = JSON.stringify(nextExtra);
     }
@@ -204,5 +224,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  return saveSettings(req);
+}
+
+export async function PATCH(req: NextRequest) {
   return saveSettings(req);
 }
