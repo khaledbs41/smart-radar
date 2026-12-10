@@ -123,6 +123,7 @@ export function MerchantSettings({
   initialData,
   onSaved,
 }: MerchantSettingsProps) {
+  const [secretInput, setSecretInput] = useState<string>(storeSecret ?? "");
   const [draft, setDraft] = useState<MerchantSettingsData>(() =>
     buildDraft(initialData, storeSecret)
   );
@@ -131,12 +132,25 @@ export function MerchantSettings({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    setDraft(buildDraft(initialData, storeSecret));
-  }, [initialData, storeSecret]);
+  const hasPresetSecret = Boolean((storeSecret ?? "").trim());
+  const activeSecret = (
+    storeSecret ||
+    secretInput ||
+    draft.merchantId ||
+    ""
+  ).trim();
 
   useEffect(() => {
-    const activeSecret = (storeSecret || draft.merchantId || "").trim();
+    if (typeof storeSecret === "string" && storeSecret.trim().length > 0) {
+      setSecretInput(storeSecret.trim());
+    }
+  }, [storeSecret]);
+
+  useEffect(() => {
+    setDraft(buildDraft(initialData, storeSecret || secretInput));
+  }, [initialData, storeSecret, secretInput]);
+
+  useEffect(() => {
     if (!activeSecret || initialData) return;
 
     let cancelled = false;
@@ -182,7 +196,7 @@ export function MerchantSettings({
     return () => {
       cancelled = true;
     };
-  }, [storeSecret, draft.merchantId, initialData]);
+  }, [activeSecret, initialData]);
 
   function handleToggleWhatsApp(checked: boolean) {
     setStatusMessage(null);
@@ -203,7 +217,19 @@ export function MerchantSettings({
     setStatusMessage(null);
     setErrorMessage(null);
 
-    const activeSecret = (storeSecret || draft.merchantId || "").trim();
+    const resolvedSecret = (
+      storeSecret ||
+      secretInput ||
+      draft.merchantId ||
+      ""
+    ).trim();
+
+    if (!resolvedSecret) {
+      setErrorMessage("يرجى إدخال مفتاح المتجر (Store Secret) قبل الحفظ.");
+      setSaving(false);
+      return;
+    }
+
     const resolvedTemplate =
       String(draft.whatsappTemplate ?? "").trim() || DEFAULT_WHATSAPP_TEMPLATE;
 
@@ -212,7 +238,7 @@ export function MerchantSettings({
 
     const payloadToSave: MerchantSettingsData = {
       ...draft,
-      merchantId: activeSecret,
+      merchantId: resolvedSecret,
       whatsappPhoneId: String(draft.whatsappPhoneId ?? "").trim(),
       whatsappAccessToken: String(draft.whatsappAccessToken ?? "").trim(),
       whatsappTemplate: resolvedTemplate,
@@ -226,11 +252,11 @@ export function MerchantSettings({
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          ...(activeSecret ? { "x-store-secret": activeSecret } : {}),
+          "x-store-secret": resolvedSecret,
         },
         body: JSON.stringify({
           ...payloadToSave,
-          storeSecret: activeSecret,
+          storeSecret: resolvedSecret,
         }),
       });
 
@@ -286,6 +312,28 @@ export function MerchantSettings({
           <span>إرسال رسالة واتساب تلقائية عند عدم الرد أو الإلغاء</span>
         </label>
       </div>
+
+      {!hasPresetSecret ? (
+        <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+          <label
+            htmlFor="storeSecretInput"
+            className="block text-xs font-semibold text-slate-800"
+          >
+            مفتاح المتجر (Store Secret)
+          </label>
+          <input
+            id="storeSecretInput"
+            type="password"
+            value={secretInput}
+            onChange={(e) => setSecretInput(e.target.value)}
+            placeholder="أدخل مفتاح المتجر الخاص بمتجرك"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+          />
+          <p className="text-xs text-slate-600">
+            يُستخدم هذا المفتاح للتحقق من صلاحية المتجر وحفظ الإعدادات.
+          </p>
+        </div>
+      ) : null}
 
       {loading ? (
         <p className="text-xs text-slate-500">جاري تحميل إعدادات المتجر...</p>
