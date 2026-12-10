@@ -9,6 +9,7 @@ type RiskResult = {
 };
 
 type MerchantWhatsAppRow = {
+  id: string;
   whatsappEnabled?: boolean | null;
   whatsappPhoneId?: string | null;
   whatsappAccessToken?: string | null;
@@ -361,6 +362,7 @@ export async function PATCH(req: NextRequest) {
       try {
         const merchantRows = await prisma.$queryRaw<Array<MerchantWhatsAppRow>>`
           SELECT
+            "id",
             "whatsappEnabled",
             "whatsappPhoneId",
             "whatsappAccessToken",
@@ -371,11 +373,18 @@ export async function PATCH(req: NextRequest) {
         `;
         const merchant = merchantRows[0];
 
+        const phoneId = String(merchant?.whatsappPhoneId ?? "").trim();
+        const accessToken = String(merchant?.whatsappAccessToken ?? "").trim();
+        const templateName =
+          String(merchant?.whatsappTemplate ?? "").trim() || "cod_no_answer_ar";
+
         if (
-          merchant?.whatsappEnabled &&
-          merchant.whatsappPhoneId &&
-          merchant.whatsappAccessToken &&
-          merchant.whatsappTemplate
+          merchant &&
+          merchant.id === merchantId &&
+          Boolean(merchant.whatsappEnabled) &&
+          phoneId &&
+          accessToken &&
+          templateName
         ) {
           const customerPhone = String(
             updatedRecord.customerPhone ??
@@ -383,22 +392,28 @@ export async function PATCH(req: NextRequest) {
               updatedRecord.phone ??
               curRecord.phone ??
               ""
-          );
+          ).trim();
 
           const waResult = await sendWhatsAppTemplateMessage({
-            phoneNumberId: String(merchant.whatsappPhoneId),
-            accessToken: String(merchant.whatsappAccessToken),
+            phoneNumberId: phoneId,
+            accessToken,
             toPhone: customerPhone,
-            templateName: String(merchant.whatsappTemplate),
+            templateName,
             languageCode: "ar",
           });
 
           if (!waResult.ok) {
-            console.warn("WhatsApp auto-send failed:", waResult.error);
+            console.warn(
+              `WhatsApp auto-send failed for merchant ${merchantId}, order ${orderId}:`,
+              waResult.error
+            );
           }
         }
       } catch (waError) {
-        console.warn("WhatsApp automation error:", waError);
+        console.warn(
+          `WhatsApp automation error for merchant ${merchantId}, order ${orderId}:`,
+          waError
+        );
       }
     }
 
