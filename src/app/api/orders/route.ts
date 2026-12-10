@@ -8,16 +8,6 @@ type RiskResult = {
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
 };
 
-type MerchantWhatsAppRow = {
-  id: string;
-  storeName?: string | null;
-  whatsappEnabled?: boolean | null;
-  whatsappPhone?: string | null;
-  whatsappPhoneId?: string | null;
-  whatsappAccessToken?: string | null;
-  whatsappTemplate?: string | null;
-};
-
 function resolveMerchantId(
   req: NextRequest,
   body?: Record<string, unknown>
@@ -374,32 +364,27 @@ export async function PATCH(req: NextRequest) {
 
     if (statusChanged && triggerStatuses.has(normalizedStatus)) {
       try {
-        const merchantRows = await prisma.$queryRaw<Array<MerchantWhatsAppRow>>`
-          SELECT
-            "id",
-            "storeName",
-            "whatsappEnabled",
-            "whatsappPhone",
-            "whatsappPhoneId",
-            "whatsappAccessToken",
-            "whatsappTemplate"
-          FROM "Merchant"
-          WHERE "id" = ${merchantId}
-          LIMIT 1
-        `;
-        const merchant = merchantRows[0];
-
         const isQrGatewayConfigured = Boolean(
           process.env.WHATSAPP_QR_API_URL?.trim() &&
             process.env.WHATSAPP_QR_TOKEN?.trim()
         );
-        const isEnabled =
-          merchant?.whatsappEnabled === undefined ||
-          merchant?.whatsappEnabled === null
-            ? isQrGatewayConfigured
-            : Boolean(merchant.whatsappEnabled);
 
-        if (merchant && merchant.id === merchantId && isEnabled) {
+        let storeName: string | undefined;
+        try {
+          const merchantRows = await prisma.$queryRaw<
+            Array<{ id: string; storeName?: string | null }>
+          >`
+            SELECT "id", "storeName"
+            FROM "Merchant"
+            WHERE "id" = ${merchantId}
+            LIMIT 1
+          `;
+          storeName = merchantRows[0]?.storeName?.trim() || undefined;
+        } catch {
+          // نكمل الإرسال من متغيرات البيئة حتى لو اختلف شكل جدول Merchant
+        }
+
+        if (isQrGatewayConfigured) {
           const customerPhone = String(
             updatedRecord.customerPhone ??
               curRecord.customerPhone ??
@@ -417,13 +402,7 @@ export async function PATCH(req: NextRequest) {
             orderId,
             status: normalizedStatus,
             event: outcomeVal,
-            storeName: String(merchant.storeName ?? "").trim() || undefined,
-            merchantWhatsAppPhone:
-              String(merchant.whatsappPhone ?? "").trim() || undefined,
-            templateName: String(merchant.whatsappTemplate ?? "").trim() || undefined,
-            phoneNumberId: String(merchant.whatsappPhoneId ?? "").trim() || undefined,
-            accessToken:
-              String(merchant.whatsappAccessToken ?? "").trim() || undefined,
+            storeName,
           });
 
           if (!waResult.ok) {
@@ -443,13 +422,9 @@ export async function PATCH(req: NextRequest) {
             });
           }
         } else {
-          console.warn("[WhatsApp PATCH] Skipped:", {
+          console.warn("[WhatsApp PATCH] Skipped - missing QR env vars:", {
             merchantId,
             orderId,
-            hasMerchant: Boolean(merchant),
-            whatsappEnabled: merchant?.whatsappEnabled,
-            isQrGatewayConfigured,
-            isEnabled,
           });
         }
       } catch (waError) {
