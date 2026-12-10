@@ -1252,10 +1252,8 @@ return (
     </div>
 
     {showMerchantSettings && (
-      <MerchantSettingsPanel lang={lang} initialSecret={webhookSecret} onConnected={(secret, settings) => { setWebhookSecret(secret); setSettingsKey(secret); applyMerchantSettings(settings); }} onSaved={applyMerchantSettings} />
-    )}
-
-    {showCarrierSettings && (
+     <MerchantSettingsPanel initialSecret={webhookSecret} lang={lang} onConnected={(secret: string, settings: MerchantSettings) => { setWebhookSecret(secret); setSettingsKey(secret); applyMerchantSettings(settings); }} onSaved={applyMerchantSettings} />
+      )}
       <form
         onSubmit={handleSaveCarrierConfig}
         className="rounded-xl bg-slate-900 border border-violet-700/60 p-4 space-y-3"
@@ -1327,7 +1325,7 @@ return (
           </button>
         </div>
       </form>
-    )}
+    
 
     {showWebhookPanel && (
       <div className="rounded-xl bg-slate-900 border border-cyan-700/60 p-4 space-y-3">

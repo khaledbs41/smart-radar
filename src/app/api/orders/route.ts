@@ -287,7 +287,7 @@ export async function PATCH(req: NextRequest) {
     const currentTotal = Number(cur.totalAmountDzd || 0);
     const safeTotal = Number.isNaN(currentTotal) ? 0 : Math.trunc(currentTotal);
 
-    const currentStatus = String(cur.status || "PENDING_CONFIRMATION");
+    const currentStatus = String(cur.status || "PENDING_CONFIRMATION").trim();
     const nextStatus =
       typeof body.status === "string" && body.status.trim()
         ? body.status.trim()
@@ -347,18 +347,31 @@ export async function PATCH(req: NextRequest) {
     const updatedRecord: Record<string, unknown> = updatedOrder;
     const curRecord: Record<string, unknown> = cur;
 
-    const triggerStatuses = new Set([
-      "NO_ANSWER",
-      "CANCELLED",
-      "مرتجع",
-      "ملغى",
-      "عدم الرد",
-    ]);
     const normalizedStatus = String(
       updatedRecord.status ?? curRecord.status ?? nextStatus
     ).trim();
+    const statusChanged = normalizedStatus !== currentStatus;
 
-    if (triggerStatuses.has(normalizedStatus)) {
+    const triggerStatuses = new Set([
+      "NO_ANSWER",
+      "CANCELLED",
+      "POSTPONED",
+      "مرتجع",
+      "ملغى",
+      "عدم الرد",
+      "مؤجل",
+    ]);
+
+    const alreadySentMarker = `[WA_SENT:${normalizedStatus}]`;
+    const existingNote = String(
+      updatedRecord.deliveryNote ?? curRecord.deliveryNote ?? ""
+    );
+
+    if (
+      statusChanged &&
+      triggerStatuses.has(normalizedStatus) &&
+      !existingNote.includes(alreadySentMarker)
+    ) {
       try {
         const merchantRows = await prisma.$queryRaw<Array<MerchantWhatsAppRow>>`
           SELECT
@@ -402,7 +415,18 @@ export async function PATCH(req: NextRequest) {
             languageCode: "ar",
           });
 
-          if (!waResult.ok) {
+          if (waResult.ok) {
+            const nextNoteWithMarker = existingNote
+              ? `${existingNote} ${alreadySentMarker}`
+              : alreadySentMarker;
+
+            await prisma.$executeRaw`
+              UPDATE "Order"
+              SET "deliveryNote" = ${nextNoteWithMarker}
+              WHERE "id" = ${orderId} AND "merchantId" = ${merchantId}
+            `;
+            updatedRecord.deliveryNote = nextNoteWithMarker;
+          } else {
             console.warn(
               `WhatsApp auto-send failed for merchant ${merchantId}, order ${orderId}:`,
               waResult.error
