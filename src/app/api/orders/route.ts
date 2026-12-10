@@ -1,4 +1,4 @@
-﻿import { sendWhatsAppTemplateMessage } from "@/lib/whatsapp";
+﻿import { sendOrderWhatsAppNotification } from "@/lib/whatsapp";
 import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -10,7 +10,9 @@ type RiskResult = {
 
 type MerchantWhatsAppRow = {
   id: string;
+  storeName?: string | null;
   whatsappEnabled?: boolean | null;
+  whatsappPhone?: string | null;
   whatsappPhoneId?: string | null;
   whatsappAccessToken?: string | null;
   whatsappTemplate?: string | null;
@@ -356,27 +358,28 @@ export async function PATCH(req: NextRequest) {
       "NO_ANSWER",
       "CANCELLED",
       "POSTPONED",
+      "CONFIRMED",
+      "SHIPPED",
+      "DELIVERED",
+      "RETURNED",
       "مرتجع",
       "ملغى",
+      "ملغي",
       "عدم الرد",
       "مؤجل",
+      "مؤكد",
+      "تم الشحن",
+      "تم التسليم",
     ]);
 
-    const alreadySentMarker = `[WA_SENT:${normalizedStatus}]`;
-    const existingNote = String(
-      updatedRecord.deliveryNote ?? curRecord.deliveryNote ?? ""
-    );
-
-    if (
-      statusChanged &&
-      triggerStatuses.has(normalizedStatus) &&
-      !existingNote.includes(alreadySentMarker)
-    ) {
+    if (statusChanged && triggerStatuses.has(normalizedStatus)) {
       try {
         const merchantRows = await prisma.$queryRaw<Array<MerchantWhatsAppRow>>`
           SELECT
             "id",
+            "storeName",
             "whatsappEnabled",
+            "whatsappPhone",
             "whatsappPhoneId",
             "whatsappAccessToken",
             "whatsappTemplate"
@@ -386,19 +389,17 @@ export async function PATCH(req: NextRequest) {
         `;
         const merchant = merchantRows[0];
 
-        const phoneId = String(merchant?.whatsappPhoneId ?? "").trim();
-        const accessToken = String(merchant?.whatsappAccessToken ?? "").trim();
-        const templateName =
-          String(merchant?.whatsappTemplate ?? "").trim() || "cod_no_answer_ar";
+        const isQrGatewayConfigured = Boolean(
+          process.env.WHATSAPP_QR_API_URL?.trim() &&
+            process.env.WHATSAPP_QR_TOKEN?.trim()
+        );
+        const isEnabled =
+          merchant?.whatsappEnabled === undefined ||
+          merchant?.whatsappEnabled === null
+            ? isQrGatewayConfigured
+            : Boolean(merchant.whatsappEnabled);
 
-        if (
-          merchant &&
-          merchant.id === merchantId &&
-          Boolean(merchant.whatsappEnabled) &&
-          phoneId &&
-          accessToken &&
-          templateName
-        ) {
+        if (merchant && merchant.id === merchantId && isEnabled) {
           const customerPhone = String(
             updatedRecord.customerPhone ??
               curRecord.customerPhone ??
@@ -406,38 +407,57 @@ export async function PATCH(req: NextRequest) {
               curRecord.phone ??
               ""
           ).trim();
+          const customerName = String(
+            updatedRecord.customerName ?? curRecord.customerName ?? ""
+          ).trim();
 
-          const waResult = await sendWhatsAppTemplateMessage({
-            phoneNumberId: phoneId,
-            accessToken,
-            toPhone: customerPhone,
-            templateName,
-            languageCode: "ar",
+          const waResult = await sendOrderWhatsAppNotification({
+            customerPhone,
+            customerName,
+            orderId,
+            status: normalizedStatus,
+            event: outcomeVal,
+            storeName: String(merchant.storeName ?? "").trim() || undefined,
+            merchantWhatsAppPhone:
+              String(merchant.whatsappPhone ?? "").trim() || undefined,
+            templateName: String(merchant.whatsappTemplate ?? "").trim() || undefined,
+            phoneNumberId: String(merchant.whatsappPhoneId ?? "").trim() || undefined,
+            accessToken:
+              String(merchant.whatsappAccessToken ?? "").trim() || undefined,
           });
 
-          if (waResult.ok) {
-            const nextNoteWithMarker = existingNote
-              ? `${existingNote} ${alreadySentMarker}`
-              : alreadySentMarker;
-
-            await prisma.$executeRaw`
-              UPDATE "Order"
-              SET "deliveryNote" = ${nextNoteWithMarker}
-              WHERE "id" = ${orderId} AND "merchantId" = ${merchantId}
-            `;
-            updatedRecord.deliveryNote = nextNoteWithMarker;
+          if (!waResult.ok) {
+            console.error("[WhatsApp PATCH] Send failed:", {
+              merchantId,
+              orderId,
+              status: normalizedStatus,
+              error: waResult.error,
+              raw: waResult.raw,
+            });
           } else {
-            console.warn(
-              `WhatsApp auto-send failed for merchant ${merchantId}, order ${orderId}:`,
-              waResult.error
-            );
+            console.log("[WhatsApp PATCH] Sent successfully:", {
+              merchantId,
+              orderId,
+              status: normalizedStatus,
+              messageId: waResult.messageId,
+            });
           }
+        } else {
+          console.warn("[WhatsApp PATCH] Skipped:", {
+            merchantId,
+            orderId,
+            hasMerchant: Boolean(merchant),
+            whatsappEnabled: merchant?.whatsappEnabled,
+            isQrGatewayConfigured,
+            isEnabled,
+          });
         }
       } catch (waError) {
-        console.warn(
-          `WhatsApp automation error for merchant ${merchantId}, order ${orderId}:`,
-          waError
-        );
+        console.error("[WhatsApp PATCH] Unexpected error:", {
+          merchantId,
+          orderId,
+          error: waError instanceof Error ? waError.message : String(waError),
+        });
       }
     }
 
