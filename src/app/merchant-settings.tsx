@@ -290,34 +290,38 @@ export function MerchantSettings({
     <form
       onSubmit={handleSave}
       dir="rtl"
-      className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 text-right shadow-sm"
+      className="space-y-4 rounded-2xl border border-violet-700/50 bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 p-5 text-right text-slate-100 shadow-xl shadow-black/30"
     >
-      <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+      <div className="flex flex-col justify-between gap-4 border-b border-slate-800 pb-4 lg:flex-row lg:items-center">
         <div className="space-y-1">
-          <h2 className="text-base font-bold text-slate-900">
+          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span>أتمتة واتساب للطلبات</span>
+          </div>
+          <h2 className="text-base font-bold text-white">
             إعدادات متابعة الطلبات عبر واتساب
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-xs text-slate-400 sm:text-sm">
             متابعة الزبون تلقائياً عبر واتساب لرفع نسبة تأكيد واسترجاع الطلبات دون تعقيد.
           </p>
         </div>
 
-        <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
+        <label className="inline-flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-slate-950/80 px-3.5 py-2.5 text-xs font-medium text-slate-200 transition hover:border-emerald-400/60 sm:text-sm">
           <input
             type="checkbox"
             checked={Boolean(draft.whatsappEnabled)}
             onChange={(e) => handleToggleWhatsApp(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
+            className="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-emerald-500"
           />
           <span>إرسال رسالة واتساب تلقائية عند عدم الرد أو الإلغاء</span>
         </label>
       </div>
 
       {!hasPresetSecret ? (
-        <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+        <div className="space-y-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">
           <label
             htmlFor="storeSecretInput"
-            className="block text-xs font-semibold text-slate-800"
+            className="block text-xs font-semibold text-amber-200"
           >
             مفتاح المتجر (Store Secret)
           </label>
@@ -327,23 +331,23 @@ export function MerchantSettings({
             value={secretInput}
             onChange={(e) => setSecretInput(e.target.value)}
             placeholder="أدخل مفتاح المتجر الخاص بمتجرك"
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
           />
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-amber-200/80">
             يُستخدم هذا المفتاح للتحقق من صلاحية المتجر وحفظ الإعدادات.
           </p>
         </div>
       ) : null}
 
       {loading ? (
-        <p className="text-xs text-slate-500">جاري تحميل إعدادات المتجر...</p>
+        <p className="text-xs text-violet-300">جاري تحميل إعدادات المتجر...</p>
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <label
             htmlFor="whatsappTemplate"
-            className="block text-xs font-medium text-slate-700"
+            className="block text-xs font-medium text-slate-300"
           >
             اسم قالب الرسالة
           </label>
@@ -355,32 +359,32 @@ export function MerchantSettings({
               setDraft((prev) => ({ ...prev, whatsappTemplate: e.target.value }))
             }
             placeholder={DEFAULT_WHATSAPP_TEMPLATE}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
           />
         </div>
 
         {draft.storeName ? (
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-slate-700">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-slate-300">
               المتجر
             </label>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-sm text-slate-200">
               {draft.storeName}
             </div>
           </div>
         ) : null}
       </div>
 
-      <details className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-        <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+      <details className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+        <summary className="cursor-pointer text-xs font-semibold text-violet-300 transition hover:text-violet-200">
           إعدادات متقدمة لحساب واتساب (اختياري)
         </summary>
 
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label
               htmlFor="whatsappPhoneId"
-              className="block text-xs font-medium text-slate-700"
+              className="block text-xs font-medium text-slate-300"
             >
               معرّف رقم الواتساب (Phone Number ID)
             </label>
@@ -395,14 +399,14 @@ export function MerchantSettings({
                 }))
               }
               placeholder="مثال: 109876543210123"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
             />
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label
               htmlFor="whatsappAccessToken"
-              className="block text-xs font-medium text-slate-700"
+              className="block text-xs font-medium text-slate-300"
             >
               رمز الوصول (Access Token)
             </label>
@@ -417,20 +421,20 @@ export function MerchantSettings({
                 }))
               }
               placeholder="EAAG..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
             />
           </div>
         </div>
       </details>
 
       {errorMessage ? (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+        <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-300">
           {errorMessage}
         </p>
       ) : null}
 
       {statusMessage ? (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+        <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-emerald-300">
           {statusMessage}
         </p>
       ) : null}
@@ -439,7 +443,7 @@ export function MerchantSettings({
         <button
           type="submit"
           disabled={saving}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 disabled:opacity-60"
         >
           {saving ? "جاري الحفظ..." : "حفظ الإعدادات"}
         </button>
