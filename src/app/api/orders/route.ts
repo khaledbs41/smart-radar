@@ -275,7 +275,9 @@ export async function PATCH(req: NextRequest) {
       (incAttempt ? 1 : 0);
 
     const rawWilayaCode = Number(cur.wilayaCode || 41);
-    const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : Math.trunc(rawWilayaCode);
+    const safeWilayaCode = Number.isNaN(rawWilayaCode)
+      ? 41
+      : Math.trunc(rawWilayaCode);
     const currentTotal = Number(cur.totalAmountDzd || 0);
     const safeTotal = Number.isNaN(currentTotal) ? 0 : Math.trunc(currentTotal);
 
@@ -313,6 +315,15 @@ export async function PATCH(req: NextRequest) {
         ? body.outcome.trim()
         : nextStatus;
 
+    const localeVal =
+      typeof body.locale === "string" && body.locale.trim()
+        ? body.locale.trim()
+        : typeof body.lang === "string" && body.lang.trim()
+          ? body.lang.trim()
+          : req.headers.get("x-locale")?.trim() ||
+            req.headers.get("x-lang")?.trim() ||
+            "ar";
+
     const risk = computeRisk({
       totalAmountDzd: safeTotal,
       wilayaCode: safeWilayaCode,
@@ -335,7 +346,9 @@ export async function PATCH(req: NextRequest) {
       RETURNING *
     `;
 
-    const updatedOrder = normalizeOrderRow(updatedRows[0] ?? { ...cur, id: orderId });
+    const updatedOrder = normalizeOrderRow(
+      updatedRows[0] ?? { ...cur, id: orderId }
+    );
     const updatedRecord: Record<string, unknown> = updatedOrder;
     const curRecord: Record<string, unknown> = cur;
 
@@ -345,21 +358,24 @@ export async function PATCH(req: NextRequest) {
     const statusChanged = normalizedStatus !== currentStatus;
 
     const triggerStatuses = new Set([
-      "NO_ANSWER",
-      "CANCELLED",
-      "POSTPONED",
+      "PENDING_CONFIRMATION",
       "CONFIRMED",
       "SHIPPED",
       "DELIVERED",
       "RETURNED",
-      "مرتجع",
-      "ملغى",
-      "ملغي",
-      "عدم الرد",
-      "مؤجل",
+      "CANCELLED",
+      "NO_ANSWER",
+      "POSTPONED",
+      "قيد التأكيد",
+      "قيد التاكيد",
       "مؤكد",
       "تم الشحن",
       "تم التسليم",
+      "مرتجع",
+      "ملغي",
+      "ملغى",
+      "عدم الرد",
+      "مؤجل",
     ]);
 
     if (statusChanged && triggerStatuses.has(normalizedStatus)) {
@@ -396,13 +412,59 @@ export async function PATCH(req: NextRequest) {
             updatedRecord.customerName ?? curRecord.customerName ?? ""
           ).trim();
 
+          const productSummaryVal = String(
+            updatedRecord.productSummary ??
+              curRecord.productSummary ??
+              updatedRecord.productName ??
+              curRecord.productName ??
+              ""
+          ).trim();
+
+          const quantityVal =
+            Number(updatedRecord.quantity ?? curRecord.quantity ?? 1) || 1;
+
+          const amountRaw = Number(
+            updatedRecord.totalAmountDzd ?? curRecord.totalAmountDzd ?? 0
+          );
+          const totalAmountVal =
+            Number.isNaN(amountRaw) || amountRaw <= 0 ? undefined : amountRaw;
+
+          const wilayaNameVal = String(
+            updatedRecord.wilayaName ?? curRecord.wilayaName ?? ""
+          ).trim();
+
+          const communeVal = String(
+            updatedRecord.commune ?? curRecord.commune ?? ""
+          ).trim();
+
+          const carrierNameVal = String(
+            updatedRecord.carrierName ?? curRecord.carrierName ?? ""
+          ).trim();
+
+          const trackingCodeVal = String(
+            updatedRecord.trackingCode ?? curRecord.trackingCode ?? ""
+          ).trim();
+
+          const deliveryNoteVal = String(
+            updatedRecord.deliveryNote ?? curRecord.deliveryNote ?? ""
+          ).trim();
+
           const waResult = await sendOrderWhatsAppNotification({
             customerPhone,
             customerName,
             orderId,
             status: normalizedStatus,
             event: outcomeVal,
+            locale: localeVal,
             storeName,
+            productSummary: productSummaryVal || undefined,
+            quantity: quantityVal,
+            totalAmountDzd: totalAmountVal,
+            wilayaName: wilayaNameVal || undefined,
+            commune: communeVal || undefined,
+            carrierName: carrierNameVal || undefined,
+            trackingCode: trackingCodeVal || undefined,
+            deliveryNote: deliveryNoteVal || undefined,
           });
 
           if (!waResult.ok) {
