@@ -67,7 +67,23 @@ function normalizeOrderRow(row: Record<string, unknown>) {
   };
 }
 
-async function getOrderColumns(): Promise<Set<string>> {
+async function ensureOrderSchemaCompatible() {
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "Order"
+      ADD COLUMN IF NOT EXISTS "productSummary" TEXT,
+      ADD COLUMN IF NOT EXISTS "productName" TEXT,
+      ADD COLUMN IF NOT EXISTS "deliveryNote" TEXT,
+      ADD COLUMN IF NOT EXISTS "recoveryAttempts" INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS "riskScore" INTEGER NOT NULL DEFAULT 15,
+      ADD COLUMN IF NOT EXISTS "riskLevel" TEXT NOT NULL DEFAULT 'LOW'
+    `);
+  } catch {
+    // تجاهل إذا كانت بعض الأعمدة ذات نوع Enum مختلف
+  }
+}
+
+async function getOrderColumnSet(): Promise<Set<string>> {
   try {
     const cols = await prisma.$queryRaw<Array<{ column_name: string }>>`
       SELECT column_name
@@ -76,7 +92,7 @@ async function getOrderColumns(): Promise<Set<string>> {
     `;
     return new Set(cols.map((c) => c.column_name));
   } catch {
-    return new Set(["productName"]);
+    return new Set<string>();
   }
 }
 
@@ -118,11 +134,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isWebhookTest = Boolean(body.test === true || body.isTest === true);
+    await ensureOrderSchemaCompatible();
+    const cols = await getOrderColumnSet();
 
     const customerName =
-      String(body.customerName || "").trim() ||
-      (isWebhookTest ? "زبون تجريبي" : "زبون تجريبي");
+      String(body.customerName || "").trim() || "زبون تجريبي";
     const customerPhone =
       String(body.customerPhone || "").trim() || "0550000000";
     const wilayaCode = Number(body.wilayaCode || 41);
@@ -158,7 +174,7 @@ export async function POST(req: NextRequest) {
       : "Yalidine";
     const trackingCode = body.trackingCode
       ? String(body.trackingCode).trim()
-      : null;
+      : "";
 
     try {
       const fallbackEmail = `${merchantId.replace(/[^a-zA-Z0-9_-]/g, "_")}@smartradar.dz`;
@@ -180,7 +196,6 @@ export async function POST(req: NextRequest) {
       : Math.trunc(unitPriceDzd);
     const safeCommune = commune || "غير محدد";
     const safeAddress = address || safeCommune;
-    const safeTracking = trackingCode || "";
     const risk = computeRisk({
       totalAmountDzd: safeAmount,
       wilayaCode: safeWilayaCode,
@@ -188,165 +203,84 @@ export async function POST(req: NextRequest) {
     });
 
     const orderId = randomUUID();
-    const columns = await getOrderColumns();
-    const hasProductSummary = columns.has("productSummary");
-    const hasProductName = columns.has("productName");
 
-    let rows: Array<Record<string, unknown>> = [];
+    const entries: Array<{ col: string; sqlExpr: string; val: unknown }> = [
+      { col: "id", sqlExpr: "$1", val: orderId },
+      { col: "merchantId", sqlExpr: "$2", val: merchantId },
+      { col: "customerName", sqlExpr: "$3", val: customerName },
+      { col: "customerPhone", sqlExpr: "$4", val: customerPhone },
+      { col: "wilayaCode", sqlExpr: "$5", val: safeWilayaCode },
+      { col: "wilayaName", sqlExpr: "$6", val: wilayaName },
+      { col: "commune", sqlExpr: "$7", val: safeCommune },
+      { col: "address", sqlExpr: "$8", val: safeAddress },
+      { col: "quantity", sqlExpr: "$9", val: quantity },
+      { col: "unitPriceDzd", sqlExpr: "$10", val: safeUnitPrice },
+      { col: "shippingFeeDzd", sqlExpr: "$11", val: shippingFeeDzd },
+      { col: "totalAmountDzd", sqlExpr: "$12", val: safeAmount },
+      { col: "status", sqlExpr: `$13::"OrderStatus"`, val: "PENDING_CONFIRMATION" },
+      { col: "carrierName", sqlExpr: "$14", val: carrierName },
+      { col: "trackingCode", sqlExpr: "$15", val: trackingCode },
+    ];
 
-    if (hasProductSummary && hasProductName) {
-      rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-        INSERT INTO "Order" (
-          "id",
-          "merchantId",
-          "customerName",
-          "customerPhone",
-          "wilayaCode",
-          "wilayaName",
-          "commune",
-          "address",
-          "productSummary",
-          "productName",
-          "quantity",
-          "unitPriceDzd",
-          "shippingFeeDzd",
-          "totalAmountDzd",
-          "status",
-          "riskScore",
-          "riskLevel",
-          "recoveryAttempts",
-          "carrierName",
-          "trackingCode",
-          "createdAt",
-          "updatedAt"
-        )
-        VALUES (
-          ${orderId},
-          ${merchantId},
-          ${customerName},
-          ${customerPhone},
-          ${safeWilayaCode},
-          ${wilayaName},
-          ${safeCommune},
-          ${safeAddress},
-          ${productSummary},
-          ${productSummary},
-          ${quantity},
-          ${safeUnitPrice},
-          ${shippingFeeDzd},
-          ${safeAmount},
-          ${"PENDING_CONFIRMATION"}::"OrderStatus",
-          ${risk.riskScore},
-          ${risk.riskLevel}::"RiskLevel",
-          ${0},
-          ${carrierName},
-          ${safeTracking},
-          NOW(),
-          NOW()
-        )
-        RETURNING *
-      `;
-    } else if (hasProductSummary) {
-      rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-        INSERT INTO "Order" (
-          "id",
-          "merchantId",
-          "customerName",
-          "customerPhone",
-          "wilayaCode",
-          "wilayaName",
-          "commune",
-          "address",
-          "productSummary",
-          "quantity",
-          "unitPriceDzd",
-          "shippingFeeDzd",
-          "totalAmountDzd",
-          "status",
-          "riskScore",
-          "riskLevel",
-          "recoveryAttempts",
-          "carrierName",
-          "trackingCode",
-          "createdAt",
-          "updatedAt"
-        )
-        VALUES (
-          ${orderId},
-          ${merchantId},
-          ${customerName},
-          ${customerPhone},
-          ${safeWilayaCode},
-          ${wilayaName},
-          ${safeCommune},
-          ${safeAddress},
-          ${productSummary},
-          ${quantity},
-          ${safeUnitPrice},
-          ${shippingFeeDzd},
-          ${safeAmount},
-          ${"PENDING_CONFIRMATION"}::"OrderStatus",
-          ${risk.riskScore},
-          ${risk.riskLevel}::"RiskLevel",
-          ${0},
-          ${carrierName},
-          ${safeTracking},
-          NOW(),
-          NOW()
-        )
-        RETURNING *
-      `;
-    } else {
-      rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-        INSERT INTO "Order" (
-          "id",
-          "merchantId",
-          "customerName",
-          "customerPhone",
-          "wilayaCode",
-          "wilayaName",
-          "commune",
-          "address",
-          "productName",
-          "quantity",
-          "unitPriceDzd",
-          "shippingFeeDzd",
-          "totalAmountDzd",
-          "status",
-          "riskScore",
-          "riskLevel",
-          "recoveryAttempts",
-          "carrierName",
-          "trackingCode",
-          "createdAt",
-          "updatedAt"
-        )
-        VALUES (
-          ${orderId},
-          ${merchantId},
-          ${customerName},
-          ${customerPhone},
-          ${safeWilayaCode},
-          ${wilayaName},
-          ${safeCommune},
-          ${safeAddress},
-          ${productSummary},
-          ${quantity},
-          ${safeUnitPrice},
-          ${shippingFeeDzd},
-          ${safeAmount},
-          ${"PENDING_CONFIRMATION"}::"OrderStatus",
-          ${risk.riskScore},
-          ${risk.riskLevel}::"RiskLevel",
-          ${0},
-          ${carrierName},
-          ${safeTracking},
-          NOW(),
-          NOW()
-        )
-        RETURNING *
-      `;
+    const params: unknown[] = entries.map((e) => e.val);
+
+    if (cols.has("productSummary")) {
+      params.push(productSummary);
+      entries.push({
+        col: "productSummary",
+        sqlExpr: `$${params.length}`,
+        val: productSummary,
+      });
     }
+    if (cols.has("productName")) {
+      params.push(productSummary);
+      entries.push({
+        col: "productName",
+        sqlExpr: `$${params.length}`,
+        val: productSummary,
+      });
+    }
+    if (cols.has("recoveryAttempts")) {
+      params.push(0);
+      entries.push({
+        col: "recoveryAttempts",
+        sqlExpr: `$${params.length}`,
+        val: 0,
+      });
+    }
+    if (cols.has("riskScore")) {
+      params.push(risk.riskScore);
+      entries.push({
+        col: "riskScore",
+        sqlExpr: `$${params.length}`,
+        val: risk.riskScore,
+      });
+    }
+    if (cols.has("riskLevel")) {
+      params.push(risk.riskLevel);
+      entries.push({
+        col: "riskLevel",
+        sqlExpr: `$${params.length}::"RiskLevel"`,
+        val: risk.riskLevel,
+      });
+    }
+
+    const colNamesSql = [
+      ...entries.map((e) => `"${e.col}"`),
+      ...(cols.has("createdAt") ? [`"createdAt"`] : []),
+      ...(cols.has("updatedAt") ? [`"updatedAt"`] : []),
+    ].join(", ");
+
+    const valuesSql = [
+      ...entries.map((e) => e.sqlExpr),
+      ...(cols.has("createdAt") ? [`NOW()`] : []),
+      ...(cols.has("updatedAt") ? [`NOW()`] : []),
+    ].join(", ");
+
+    const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
+      `INSERT INTO "Order" (${colNamesSql}) VALUES (${valuesSql}) RETURNING *`,
+      ...params
+    );
 
     const createdOrder = normalizeOrderRow(rows[0] ?? { id: orderId });
     return NextResponse.json({ merchantId, order: createdOrder }, { status: 201 });
@@ -373,6 +307,9 @@ export async function PATCH(req: NextRequest) {
     if (!orderId) {
       return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
     }
+
+    await ensureOrderSchemaCompatible();
+    const cols = await getOrderColumnSet();
 
     const existingRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT *
@@ -452,23 +389,49 @@ export async function PATCH(req: NextRequest) {
       outcome: outcomeVal,
     });
 
-    const updatedRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-      UPDATE "Order"
-      SET
-        "status" = ${nextStatus}::"OrderStatus",
-        "carrierName" = ${nextCarrier},
-        "trackingCode" = ${nextTracking},
-        "deliveryNote" = ${nextDeliveryNote},
-        "recoveryAttempts" = ${nextAttempts},
-        "riskScore" = ${risk.riskScore},
-        "riskLevel" = ${risk.riskLevel}::"RiskLevel",
-        "updatedAt" = NOW()
-      WHERE "id" = ${orderId} AND "merchantId" = ${merchantId}
-      RETURNING *
-    `;
+    const setClauses: string[] = [];
+    const updateParams: unknown[] = [];
+
+    const addSet = (col: string, val: unknown, cast?: string) => {
+      if (cols.size > 0 && !cols.has(col)) return;
+      updateParams.push(val);
+      setClauses.push(
+        `"${col}" = $${updateParams.length}${cast ? `::${cast}` : ""}`
+      );
+    };
+
+    addSet("status", nextStatus, `"OrderStatus"`);
+    addSet("carrierName", nextCarrier);
+    addSet("trackingCode", nextTracking);
+    addSet("deliveryNote", nextDeliveryNote);
+    addSet("recoveryAttempts", nextAttempts);
+    addSet("riskScore", risk.riskScore);
+    addSet("riskLevel", risk.riskLevel, `"RiskLevel"`);
+
+    if (cols.size === 0 || cols.has("updatedAt")) {
+      setClauses.push(`"updatedAt" = NOW()`);
+    }
+
+    updateParams.push(orderId);
+    const idIdx = updateParams.length;
+    updateParams.push(merchantId);
+    const merchantIdx = updateParams.length;
+
+    const updatedRows = await prisma.$queryRawUnsafe<
+      Array<Record<string, unknown>>
+    >(
+      `UPDATE "Order" SET ${setClauses.join(", ")} WHERE "id" = $${idIdx} AND "merchantId" = $${merchantIdx} RETURNING *`,
+      ...updateParams
+    );
 
     const updatedOrder = normalizeOrderRow(
-      updatedRows[0] ?? { ...cur, id: orderId }
+      updatedRows[0] ?? {
+        ...cur,
+        id: orderId,
+        status: nextStatus,
+        carrierName: nextCarrier,
+        trackingCode: nextTracking,
+      }
     );
     const updatedRecord: Record<string, unknown> = updatedOrder;
     const curRecord: Record<string, unknown> = cur;
