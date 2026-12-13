@@ -8,6 +8,11 @@ type RiskResult = {
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
 };
 
+type ColumnMeta = {
+  dataType: string;
+  udtName: string;
+};
+
 function resolveMerchantId(
   req: NextRequest,
   body?: Record<string, unknown>
@@ -67,33 +72,45 @@ function normalizeOrderRow(row: Record<string, unknown>) {
   };
 }
 
-async function ensureOrderSchemaCompatible() {
+async function getOrderColumnsMeta(): Promise> {
+  const map = new Map<string, ColumnMeta>();
   try {
-    await prisma.$executeRawUnsafe(`
-      ALTER TABLE "Order"
-      ADD COLUMN IF NOT EXISTS "productSummary" TEXT,
-      ADD COLUMN IF NOT EXISTS "productName" TEXT,
-      ADD COLUMN IF NOT EXISTS "deliveryNote" TEXT,
-      ADD COLUMN IF NOT EXISTS "recoveryAttempts" INTEGER NOT NULL DEFAULT 0,
-      ADD COLUMN IF NOT EXISTS "riskScore" INTEGER NOT NULL DEFAULT 15,
-      ADD COLUMN IF NOT EXISTS "riskLevel" TEXT NOT NULL DEFAULT 'LOW'
-    `);
-  } catch {
-    // تجاهل إذا كانت بعض الأعمدة ذات نوع Enum مختلف
-  }
-}
-
-async function getOrderColumnSet(): Promise<Set<string>> {
-  try {
-    const cols = await prisma.$queryRaw<Array<{ column_name: string }>>`
-      SELECT column_name
+    const cols = await prisma.$queryRaw<
+      Array<{ column_name: string; data_type: string; udt_name: string }>
+    >`
+      SELECT column_name, data_type, udt_name
       FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'Order'
     `;
-    return new Set(cols.map((c) => c.column_name));
+    for (const c of cols) {
+      map.set(c.column_name, {
+        dataType: c.data_type,
+        udtName: c.udt_name,
+      });
+    }
   } catch {
-    return new Set<string>();
+    // في حال تعذر قراءة information_schema نترك الخريطة فارغة لتفادي الكسر
   }
+  return map;
+}
+
+function formatParamExpr(
+  cols: Map<string, ColumnMeta>,
+  colName: string,
+  paramIndex: number,
+  expectedEnumUdt?: string
+): string | null {
+  if (cols.size > 0 && !cols.has(colName)) {
+    return null;
+  }
+  const meta = cols.get(colName);
+  if (meta && meta.dataType === "USER-DEFINED") {
+    const udt = expectedEnumUdt || meta.udtName;
+    if (udt && /^[a-zA-Z0-9_]+$/.test(udt)) {
+      return `$${paramIndex}::"${udt}"`;
+    }
+  }
+  return `$${paramIndex}`;
 }
 
 export async function GET(req: NextRequest) {
@@ -134,8 +151,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await ensureOrderSchemaCompatible();
-    const cols = await getOrderColumnSet();
+    const cols = await getOrderColumnsMeta();
 
     const customerName =
       String(body.customerName || "").trim() || "زبون تجريبي";
@@ -203,82 +219,56 @@ export async function POST(req: NextRequest) {
     });
 
     const orderId = randomUUID();
+    const insertedCols: string[] = [];
+    const insertedExprs: string[] = [];
+    const params: unknown[] = [];
 
-    const entries: Array<{ col: string; sqlExpr: string; val: unknown }> = [
-      { col: "id", sqlExpr: "$1", val: orderId },
-      { col: "merchantId", sqlExpr: "$2", val: merchantId },
-      { col: "customerName", sqlExpr: "$3", val: customerName },
-      { col: "customerPhone", sqlExpr: "$4", val: customerPhone },
-      { col: "wilayaCode", sqlExpr: "$5", val: safeWilayaCode },
-      { col: "wilayaName", sqlExpr: "$6", val: wilayaName },
-      { col: "commune", sqlExpr: "$7", val: safeCommune },
-      { col: "address", sqlExpr: "$8", val: safeAddress },
-      { col: "quantity", sqlExpr: "$9", val: quantity },
-      { col: "unitPriceDzd", sqlExpr: "$10", val: safeUnitPrice },
-      { col: "shippingFeeDzd", sqlExpr: "$11", val: shippingFeeDzd },
-      { col: "totalAmountDzd", sqlExpr: "$12", val: safeAmount },
-      { col: "status", sqlExpr: `$13::"OrderStatus"`, val: "PENDING_CONFIRMATION" },
-      { col: "carrierName", sqlExpr: "$14", val: carrierName },
-      { col: "trackingCode", sqlExpr: "$15", val: trackingCode },
-    ];
+    const pushField = (
+      col: string,
+      val: unknown,
+      expectedEnumUdt?: string
+    ) => {
+      if (cols.size > 0 && !cols.has(col)) return;
+      params.push(val);
+      const expr = formatParamExpr(cols, col, params.length, expectedEnumUdt);
+      if (expr) {
+        insertedCols.push(`"${col}"`);
+        insertedExprs.push(expr);
+      }
+    };
 
-    const params: unknown[] = entries.map((e) => e.val);
+    pushField("id", orderId);
+    pushField("merchantId", merchantId);
+    pushField("customerName", customerName);
+    pushField("customerPhone", customerPhone);
+    pushField("wilayaCode", safeWilayaCode);
+    pushField("wilayaName", wilayaName);
+    pushField("commune", safeCommune);
+    pushField("address", safeAddress);
+    pushField("productSummary", productSummary);
+    pushField("productName", productSummary);
+    pushField("quantity", quantity);
+    pushField("unitPriceDzd", safeUnitPrice);
+    pushField("shippingFeeDzd", shippingFeeDzd);
+    pushField("totalAmountDzd", safeAmount);
+    pushField("status", "PENDING_CONFIRMATION", "OrderStatus");
+    pushField("riskScore", risk.riskScore);
+    pushField("riskLevel", risk.riskLevel, "RiskLevel");
+    pushField("recoveryAttempts", 0);
+    pushField("carrierName", carrierName);
+    pushField("trackingCode", trackingCode);
 
-    if (cols.has("productSummary")) {
-      params.push(productSummary);
-      entries.push({
-        col: "productSummary",
-        sqlExpr: `$${params.length}`,
-        val: productSummary,
-      });
+    if (cols.size === 0 || cols.has("createdAt")) {
+      insertedCols.push(`"createdAt"`);
+      insertedExprs.push(`NOW()`);
     }
-    if (cols.has("productName")) {
-      params.push(productSummary);
-      entries.push({
-        col: "productName",
-        sqlExpr: `$${params.length}`,
-        val: productSummary,
-      });
+    if (cols.size === 0 || cols.has("updatedAt")) {
+      insertedCols.push(`"updatedAt"`);
+      insertedExprs.push(`NOW()`);
     }
-    if (cols.has("recoveryAttempts")) {
-      params.push(0);
-      entries.push({
-        col: "recoveryAttempts",
-        sqlExpr: `$${params.length}`,
-        val: 0,
-      });
-    }
-    if (cols.has("riskScore")) {
-      params.push(risk.riskScore);
-      entries.push({
-        col: "riskScore",
-        sqlExpr: `$${params.length}`,
-        val: risk.riskScore,
-      });
-    }
-    if (cols.has("riskLevel")) {
-      params.push(risk.riskLevel);
-      entries.push({
-        col: "riskLevel",
-        sqlExpr: `$${params.length}::"RiskLevel"`,
-        val: risk.riskLevel,
-      });
-    }
-
-    const colNamesSql = [
-      ...entries.map((e) => `"${e.col}"`),
-      ...(cols.has("createdAt") ? [`"createdAt"`] : []),
-      ...(cols.has("updatedAt") ? [`"updatedAt"`] : []),
-    ].join(", ");
-
-    const valuesSql = [
-      ...entries.map((e) => e.sqlExpr),
-      ...(cols.has("createdAt") ? [`NOW()`] : []),
-      ...(cols.has("updatedAt") ? [`NOW()`] : []),
-    ].join(", ");
 
     const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
-      `INSERT INTO "Order" (${colNamesSql}) VALUES (${valuesSql}) RETURNING *`,
+      `INSERT INTO "Order" (${insertedCols.join(", ")}) VALUES (${insertedExprs.join(", ")}) RETURNING *`,
       ...params
     );
 
@@ -308,8 +298,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
     }
 
-    await ensureOrderSchemaCompatible();
-    const cols = await getOrderColumnSet();
+    const cols = await getOrderColumnsMeta();
 
     const existingRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT *
@@ -392,21 +381,22 @@ export async function PATCH(req: NextRequest) {
     const setClauses: string[] = [];
     const updateParams: unknown[] = [];
 
-    const addSet = (col: string, val: unknown, cast?: string) => {
+    const addSet = (col: string, val: unknown, expectedEnumUdt?: string) => {
       if (cols.size > 0 && !cols.has(col)) return;
       updateParams.push(val);
-      setClauses.push(
-        `"${col}" = $${updateParams.length}${cast ? `::${cast}` : ""}`
-      );
+      const expr = formatParamExpr(cols, col, updateParams.length, expectedEnumUdt);
+      if (expr) {
+        setClauses.push(`"${col}" = ${expr}`);
+      }
     };
 
-    addSet("status", nextStatus, `"OrderStatus"`);
+    addSet("status", nextStatus, "OrderStatus");
     addSet("carrierName", nextCarrier);
     addSet("trackingCode", nextTracking);
     addSet("deliveryNote", nextDeliveryNote);
     addSet("recoveryAttempts", nextAttempts);
     addSet("riskScore", risk.riskScore);
-    addSet("riskLevel", risk.riskLevel, `"RiskLevel"`);
+    addSet("riskLevel", risk.riskLevel, "RiskLevel");
 
     if (cols.size === 0 || cols.has("updatedAt")) {
       setClauses.push(`"updatedAt" = NOW()`);
