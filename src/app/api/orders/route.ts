@@ -54,6 +54,9 @@ function computeRisk(params: {
 
 function normalizeOrderRow(row: OrderRow): OrderRow {
   const productSummary = String(row.productSummary ?? row.productName ?? "");
+  const returnFee = Number(
+    row.returnShippingFeeDzd ?? row.returnFeeDzd ?? row.returnShippingFee ?? 0
+  );
   return {
     ...row,
     wilayaCode:
@@ -61,6 +64,11 @@ function normalizeOrderRow(row: OrderRow): OrderRow {
         ? ""
         : String(row.wilayaCode),
     productSummary,
+    carrierName:
+      typeof row.carrierName === "string" && row.carrierName.trim()
+        ? row.carrierName.trim()
+        : "Yalidine",
+    returnShippingFeeDzd: Number.isNaN(returnFee) ? 0 : Math.max(0, Math.trunc(returnFee)),
     recoveryAttempts: Number(row.recoveryAttempts ?? 0),
     recoveryLogs: [],
   };
@@ -77,6 +85,73 @@ async function getOrderColumns(): Promise<Set<string>> {
   } catch {
     return new Set<string>();
   }
+}
+
+async function resolveDefaultCarrierForMerchant(merchantId: string): Promise<string> {
+  try {
+    const tableCheck = await prisma.$queryRaw<Array<{ exists: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'CarrierConfig'
+      ) AS "exists"
+    `;
+    if (tableCheck[0]?.exists) {
+      const rows = await prisma.$queryRaw<Array<OrderRow>>`
+        SELECT *
+        FROM "CarrierConfig"
+        WHERE "merchantId" = ${merchantId}
+      `;
+      const active = rows.find((r) => {
+        const isEn =
+          typeof r.enabled === "boolean"
+            ? r.enabled
+            : typeof r.isActive === "boolean"
+              ? r.isActive
+              : true;
+        return isEn && typeof r.carrierName === "string" && r.carrierName.trim();
+      });
+      if (active && typeof active.carrierName === "string") {
+        return active.carrierName.trim();
+      }
+      const anyCarrier = rows.find(
+        (r) => typeof r.carrierName === "string" && r.carrierName.trim()
+      );
+      if (anyCarrier && typeof anyCarrier.carrierName === "string") {
+        return anyCarrier.carrierName.trim();
+      }
+    }
+  } catch {
+    // تجاهل إذا لم يكن الجدول موجوداً
+  }
+
+  try {
+    const merchantRows = await prisma.$queryRaw<Array<OrderRow>>`
+      SELECT "settingsJson"
+      FROM "Merchant"
+      WHERE "id" = ${merchantId}
+      LIMIT 1
+    `;
+    const rawSettings = merchantRows[0]?.settingsJson;
+    if (typeof rawSettings === "string" && rawSettings.trim()) {
+      const parsed = JSON.parse(rawSettings) as OrderRow;
+      if (Array.isArray(parsed.carrierConfigs)) {
+        for (const item of parsed.carrierConfigs) {
+          if (item && typeof item === "object") {
+            const c = item as OrderRow;
+            const isEn = typeof c.enabled === "boolean" ? c.enabled : true;
+            if (isEn && typeof c.carrierName === "string" && c.carrierName.trim()) {
+              return c.carrierName.trim();
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // تجاهل خطأ القراءة من إعدادات التاجر
+  }
+
+  return "Yalidine";
 }
 
 export async function GET(req: NextRequest) {
@@ -151,9 +226,10 @@ export async function POST(req: NextRequest) {
     const shippingFeeDzd = Number.isNaN(shippingFeeRaw)
       ? 0
       : Math.max(0, Math.trunc(shippingFeeRaw));
+    const defaultCarrier = await resolveDefaultCarrierForMerchant(merchantId);
     const carrierName = body.carrierName
       ? String(body.carrierName).trim()
-      : "Yalidine";
+      : defaultCarrier;
     const trackingCode = body.trackingCode
       ? String(body.trackingCode).trim()
       : "";
@@ -299,7 +375,7 @@ export async function PATCH(req: NextRequest) {
       typeof cur.carrierName === "string" ? cur.carrierName : null;
     const nextCarrier =
       typeof body.carrierName === "string"
-        ? body.carrierName.trim() || null
+        ? body.carrierName.trim() || currentCarrier
         : currentCarrier;
 
     const currentTracking =
@@ -317,6 +393,29 @@ export async function PATCH(req: NextRequest) {
         : typeof body.confirmationNotes === "string"
           ? body.confirmationNotes.trim() || null
           : currentNote;
+
+    const rawReturnFee =
+      body.returnShippingFeeDzd ?? body.returnFeeDzd ?? body.returnShippingFee;
+    const hasReturnFeeInput =
+      rawReturnFee !== undefined && rawReturnFee !== null && rawReturnFee !== "";
+    const parsedReturnFee = Number(rawReturnFee);
+    const nextReturnFee = hasReturnFeeInput
+      ? Number.isNaN(parsedReturnFee)
+        ? 0
+        : Math.max(0, Math.trunc(parsedReturnFee))
+      : undefined;
+
+    const rawShippingFee = body.shippingFeeDzd;
+    const hasShippingFeeInput =
+      rawShippingFee !== undefined &&
+      rawShippingFee !== null &&
+      rawShippingFee !== "";
+    const parsedShippingFee = Number(rawShippingFee);
+    const nextShippingFee = hasShippingFeeInput
+      ? Number.isNaN(parsedShippingFee)
+        ? 0
+        : Math.max(0, Math.trunc(parsedShippingFee))
+      : undefined;
 
     const outcomeVal =
       typeof body.outcome === "string" && body.outcome.trim()
@@ -354,6 +453,13 @@ export async function PATCH(req: NextRequest) {
     addSet("carrierName", nextCarrier);
     addSet("trackingCode", nextTracking);
     addSet("deliveryNote", nextDeliveryNote);
+    if (nextReturnFee !== undefined) {
+      addSet("returnShippingFeeDzd", nextReturnFee);
+      addSet("returnFeeDzd", nextReturnFee);
+    }
+    if (nextShippingFee !== undefined) {
+      addSet("shippingFeeDzd", nextShippingFee);
+    }
     addSet("recoveryAttempts", nextAttempts);
     addSet("riskScore", risk.riskScore);
     addSet("riskLevel", risk.riskLevel, "RiskLevel");
@@ -380,6 +486,12 @@ export async function PATCH(req: NextRequest) {
         status: nextStatus,
         carrierName: nextCarrier,
         trackingCode: nextTracking,
+        ...(nextReturnFee !== undefined
+          ? { returnShippingFeeDzd: nextReturnFee }
+          : {}),
+        ...(nextShippingFee !== undefined
+          ? { shippingFeeDzd: nextShippingFee }
+          : {}),
       }
     );
 
