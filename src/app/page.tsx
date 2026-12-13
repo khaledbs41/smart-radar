@@ -1,7 +1,9 @@
 "use client";
 
 import React, { FormEvent, useEffect, useRef, useState } from "react";
-import MerchantSettingsPanel, { type MerchantSettings } from "./merchant-settings";
+import MerchantSettingsPanel, {
+  type MerchantSettings,
+} from "./merchant-settings";
 
 type Lang = "ar" | "fr";
 type WaTplKey = "CONFIRM" | "FOLLOWUP" | "DELIVERY" | "STATUS";
@@ -73,6 +75,10 @@ export type PrintableOrder = Pick<
   | "createdAt"
 >;
 
+export type SmartRadarPageProps = {
+  initialStoreSecret?: string;
+};
+
 function cleanCarrierLabel(carrier?: string | null): string {
   const raw = (carrier || "").trim();
   if (!raw) return "غير محدد";
@@ -110,7 +116,8 @@ function buildCarrierTrackingCode(
     !trimmed.toUpperCase().includes(slug)
   ) {
     const suffix =
-      String(Date.now()).slice(-8) + String(Math.floor(10 + Math.random() * 89));
+      String(Date.now()).slice(-8) +
+      String(Math.floor(10 + Math.random() * 89));
     return `MOCK-${slug}-${suffix}`;
   }
   return trimmed;
@@ -159,7 +166,8 @@ export function buildPrintableOrderHtml(
       ? order.quantity
       : 1;
   const amountFormatted = `${Number(order.totalAmountDzd || 0).toLocaleString("fr-DZ")} DZD`;
-  const finalStatus = (statusLabel || order.status || "").trim() || "غير محدد";
+  const finalStatus =
+    (statusLabel || order.status || "").trim() || "غير محدد";
   const notesText = (
     order.deliveryNote ??
     order.confirmationNotes ??
@@ -420,18 +428,22 @@ const T = {
     carrierSettingsBtn: "إعدادات ربط الشحن (API)",
     webhookBtn: "ربط المتجر (Webhook)",
     webhookTitle: "ربط المتجر واستقبال الطلبات تلقائياً",
-    webhookSub: "انسخ رابط الاستقبال ومفتاح المتجر لربطه بمتجرك أو أداة الأتمتة، أو اختبر وصول طلب الآن",
+    webhookSub:
+      "انسخ رابط الاستقبال ومفتاح المتجر لربطه بمتجرك أو أداة الأتمتة، أو اختبر وصول طلب الآن",
     webhookUrlLabel: "رابط استقبال الطلبات (Webhook URL)",
     webhookKeyLabel: "مفتاح ربط المتجر (Store Secret)",
     testWebhookBtn: "تجربة استقبال طلب من المتجر",
     generateSecretBtn: "توليد مفتاح متجر جديد",
     copyBtn: "نسخ",
     copiedMsg: "تم النسخ إلى الحافظة",
-    payloadHint: "مثال بيانات JSON لإرسال طلب جديد من المتجر أو أداة الأتمتة (الولايات من 1 إلى 69):",
+    payloadHint:
+      "مثال بيانات JSON لإرسال طلب جديد من المتجر أو أداة الأتمتة (الولايات من 1 إلى 69):",
     testingWebhook: "جاري إرسال طلب تجريبي...",
     webhookTestDone: "تم استقبال طلب تجريبي من المتجر بنجاح:",
-    carrierSettingsTitle: "إعدادات مفاتيح الربط مع شركات التوصيل (لكل تاجر)",
-    carrierSettingsSub: "احفظ مفاتيح حسابك في شركة الشحن لتجهيز الإرسال والتتبع دون تعديل الكود",
+    carrierSettingsTitle:
+      "إعدادات مفاتيح الربط مع شركات التوصيل (لكل تاجر)",
+    carrierSettingsSub:
+      "احفظ مفاتيح حسابك في شركة الشحن لتجهيز الإرسال والتتبع دون تعديل الكود",
     selectCarrierCfg: "اختر شركة التوصيل",
     apiKeyLabel: "مفتاح الربط (API Key / Token)",
     apiSecretLabel: "معرّف الحساب / المستودع (API ID / Store)",
@@ -460,7 +472,8 @@ const T = {
     carrierPerf: "أداء شركات التوصيل (الطلبات والمرتجعات)",
     wilayaRadar: "رادار الولايات (الطلبات والمرتجعات)",
     clearWilaya: "إلغاء فلتر الولاية",
-    confirmBeforeShip: "تنبيه: أكّد الطلب مع الزبون قبل تحويله إلى تم الشحن",
+    confirmBeforeShip:
+      "تنبيه: أكّد الطلب مع الزبون قبل تحويله إلى تم الشحن",
     verifiedBadge: "مؤكد وجاهز للشحن",
     unverifiedBadge: "بانتظار التأكيد",
     quickAttempt: "+ محاولة اتصال",
@@ -542,18 +555,22 @@ const T = {
     carrierSettingsBtn: "Config API Transporteurs",
     webhookBtn: "Webhook Boutique",
     webhookTitle: "Connexion boutique et réception automatique des commandes",
-    webhookSub: "Copiez l'URL et la clé boutique pour votre site ou outil d'automatisation, ou testez maintenant",
+    webhookSub:
+      "Copiez l'URL et la clé boutique pour votre site ou outil d'automatisation, ou testez maintenant",
     webhookUrlLabel: "URL de réception (Webhook URL)",
     webhookKeyLabel: "Clé boutique (Store Secret)",
     testWebhookBtn: "Tester une commande boutique",
     generateSecretBtn: "Générer une nouvelle clé",
     copyBtn: "Copier",
     copiedMsg: "Copié dans le presse-papiers",
-    payloadHint: "Exemple JSON pour envoyer une commande depuis votre boutique ou outil d'automatisation (wilayas 1 à 69) :",
+    payloadHint:
+      "Exemple JSON pour envoyer une commande depuis votre boutique ou outil d'automatisation (wilayas 1 à 69) :",
     testingWebhook: "Envoi test...",
     webhookTestDone: "Commande test reçue avec succès :",
-    carrierSettingsTitle: "Configuration API des sociétés de livraison (par marchand)",
-    carrierSettingsSub: "Enregistrez vos clés API transporteur pour l'envoi et le suivi sans toucher au code",
+    carrierSettingsTitle:
+      "Configuration API des sociétés de livraison (par marchand)",
+    carrierSettingsSub:
+      "Enregistrez vos clés API transporteur pour l'envoi et le suivi sans toucher au code",
     selectCarrierCfg: "Choisir le transporteur",
     apiKeyLabel: "Clé API (API Key / Token)",
     apiSecretLabel: "Identifiant compte / Hub (API ID / Store)",
@@ -579,10 +596,12 @@ const T = {
     netSpread: "Écart (Livré - Retourné)",
     returnShipCostLabel: "Frais estimés / retour (DZD)",
     estReturnShipLoss: "Coût transport retours estimé",
-    carrierPerf: "Performance des transporteurs (Commandes & Retours)",
+    carrierPerf:
+      "Performance des transporteurs (Commandes & Retours)",
     wilayaRadar: "Radar Wilayas (Commandes & Retours)",
     clearWilaya: "Réinitialiser wilaya",
-    confirmBeforeShip: "Alerte : confirmez avec le client avant passage en Expédiée",
+    confirmBeforeShip:
+      "Alerte : confirmez avec le client avant passage en Expédiée",
     verifiedBadge: "Confirmée / Prête",
     unverifiedBadge: "À confirmer",
     quickAttempt: "+ Appel",
@@ -684,32 +703,113 @@ function isOrderConfirmedOrBeyond(status: string) {
 function buildWaMessage(order: OrderItem, tpl: WaTplKey, lang: Lang) {
   const trkPart = order.trackingCode ? " [" + order.trackingCode + "]" : "";
   const carPart = order.carrierName ? " (" + order.carrierName + ")" : "";
-  const locPart = order.wilayaName + (order.communeName ? " - " + order.communeName : "");
+  const locPart =
+    order.wilayaName + (order.communeName ? " - " + order.communeName : "");
   const stText = statusLabel(order.status, lang);
 
   if (lang === "fr") {
     if (tpl === "CONFIRM") {
-      return "Bonjour " + order.customerName + ", merci pour votre commande: " + order.productSummary + " (" + order.totalAmountDzd + " DZD) vers " + locPart + ". Confirmez-vous l'envoi?";
+      return (
+        "Bonjour " +
+        order.customerName +
+        ", merci pour votre commande: " +
+        order.productSummary +
+        " (" +
+        order.totalAmountDzd +
+        " DZD) vers " +
+        locPart +
+        ". Confirmez-vous l'envoi?"
+      );
     }
     if (tpl === "FOLLOWUP") {
-      return "Bonjour " + order.customerName + ", nous n'avons pas pu vous joindre pour votre commande " + order.productSummary + " (" + order.totalAmountDzd + " DZD). Merci de nous repondre.";
+      return (
+        "Bonjour " +
+        order.customerName +
+        ", nous n'avons pas pu vous joindre pour votre commande " +
+        order.productSummary +
+        " (" +
+        order.totalAmountDzd +
+        " DZD). Merci de nous repondre."
+      );
     }
     if (tpl === "DELIVERY") {
-      return "Bonjour " + order.customerName + ", votre colis " + order.productSummary + " (" + order.totalAmountDzd + " DZD)" + carPart + trkPart + " est en cours de livraison / disponible.";
+      return (
+        "Bonjour " +
+        order.customerName +
+        ", votre colis " +
+        order.productSummary +
+        " (" +
+        order.totalAmountDzd +
+        " DZD)" +
+        carPart +
+        trkPart +
+        " est en cours de livraison / disponible."
+      );
     }
-    return "Bonjour " + order.customerName + ", mise a jour de votre commande " + order.productSummary + " (" + order.totalAmountDzd + " DZD): statut " + stText + trkPart + ".";
+    return (
+      "Bonjour " +
+      order.customerName +
+      ", mise a jour de votre commande " +
+      order.productSummary +
+      " (" +
+      order.totalAmountDzd +
+      " DZD): statut " +
+      stText +
+      trkPart +
+      "."
+    );
   }
 
   if (tpl === "CONFIRM") {
-    return "السلام عليكم " + order.customerName + "، نؤكد معكم طلبكم: " + order.productSummary + " بمبلغ " + order.totalAmountDzd + " دج إلى " + locPart + ". هل نؤكد الإرسال؟";
+    return (
+      "السلام عليكم " +
+      order.customerName +
+      "، نؤكد معكم طلبكم: " +
+      order.productSummary +
+      " بمبلغ " +
+      order.totalAmountDzd +
+      " دج إلى " +
+      locPart +
+      ". هل نؤكد الإرسال؟"
+    );
   }
   if (tpl === "FOLLOWUP") {
-    return "السلام عليكم " + order.customerName + "، حاولنا التواصل معكم بخصوص طلبكم (" + order.productSummary + " - " + order.totalAmountDzd + " دج). نرجو الرد لتأكيد موعد الإرسال.";
+    return (
+      "السلام عليكم " +
+      order.customerName +
+      "، حاولنا التواصل معكم بخصوص طلبكم (" +
+      order.productSummary +
+      " - " +
+      order.totalAmountDzd +
+      " دج). نرجو الرد لتأكيد موعد الإرسال."
+    );
   }
   if (tpl === "DELIVERY") {
-    return "السلام عليكم " + order.customerName + "، طردكم (" + order.productSummary + " - " + order.totalAmountDzd + " دج)" + carPart + trkPart + " في مسار التوصيل / متاح للاستلام.";
+    return (
+      "السلام عليكم " +
+      order.customerName +
+      "، طردكم (" +
+      order.productSummary +
+      " - " +
+      order.totalAmountDzd +
+      " دج)" +
+      carPart +
+      trkPart +
+      " في مسار التوصيل / متاح للاستلام."
+    );
   }
-  return "السلام عليكم " + order.customerName + "، تحديث طلبكم (" + order.productSummary + " - " + order.totalAmountDzd + " دج): الحالة الحالية " + stText + trkPart + ".";
+  return (
+    "السلام عليكم " +
+    order.customerName +
+    "، تحديث طلبكم (" +
+    order.productSummary +
+    " - " +
+    order.totalAmountDzd +
+    " دج): الحالة الحالية " +
+    stText +
+    trkPart +
+    "."
+  );
 }
 
 function getReason(o: OrderItem, lang: Lang) {
@@ -729,7 +829,9 @@ function csvCell(val: unknown) {
   return '"' + str.replace(/"/g, '""') + '"';
 }
 
-export default function SmartRadarPage() {
+export default function SmartRadarPage({
+  initialStoreSecret = "",
+}: SmartRadarPageProps) {
   const [lang, setLang] = useState<Lang>("ar");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const ordersRequest = useRef(0);
@@ -755,7 +857,9 @@ export default function SmartRadarPage() {
   const [editingReturnFee, setEditingReturnFee] = useState(false);
   const [returnFeeDraft, setReturnFeeDraft] = useState<string>("0");
   const [savingReturnFee, setSavingReturnFee] = useState(false);
-  const [deliverySettings, setDeliverySettings] = useState<MerchantSettings["carrierConfigs"]>([]);
+  const [deliverySettings, setDeliverySettings] = useState<
+    MerchantSettings["carrierConfigs"]
+  >([]);
   const [settingsKey, setSettingsKey] = useState("");
 
   const [showCarrierSettings, setShowCarrierSettings] = useState(false);
@@ -763,20 +867,28 @@ export default function SmartRadarPage() {
   const [savingBlacklist, setSavingBlacklist] = useState(false);
   const [showManualOrderForm, setShowManualOrderForm] = useState(false);
   const [showWebhookPanel, setShowWebhookPanel] = useState(false);
-  const [webhookSecret, setWebhookSecret] = useState("");
-  const [webhookUrlState, setWebhookUrlState] = useState("http://localhost:3000/api/orders");
+  const [webhookSecret, setWebhookSecret] = useState(initialStoreSecret);
+  const [webhookUrlState, setWebhookUrlState] = useState(
+    "http://localhost:3000/api/orders"
+  );
   const [testingWebhook, setTestingWebhook] = useState(false);
-  const [carrierConfigs, setCarrierConfigs] = useState<Record<string, CarrierApiConfig>>({});
+  const [carrierConfigs, setCarrierConfigs] = useState<
+    Record<string, CarrierApiConfig>
+  >({});
   const [activeCfgCarrier, setActiveCfgCarrier] = useState<string>("Yalidine");
   const [cfgApiKey, setCfgApiKey] = useState("");
   const [cfgApiSecret, setCfgApiSecret] = useState("");
   const [cfgMode, setCfgMode] = useState<DeliveryMode>("HOME");
   const [cfgEnabled, setCfgEnabled] = useState(true);
 
-  const [waTemplateByOrder, setWaTemplateByOrder] = useState<Record<string, WaTplKey>>({});
+  const [waTemplateByOrder, setWaTemplateByOrder] = useState<
+    Record<string, WaTplKey>
+  >({});
   const [noteChannel, setNoteChannel] = useState<Record<string, string>>({});
   const [noteText, setNoteText] = useState<Record<string, string>>({});
-  const [trackingDraft, setTrackingDraft] = useState<Record<string, string>>({});
+  const [trackingDraft, setTrackingDraft] = useState<Record<string, string>>(
+    {}
+  );
   const [carrierDraft, setCarrierDraft] = useState<Record<string, string>>({});
 
   const [customerName, setCustomerName] = useState("");
@@ -792,7 +904,10 @@ export default function SmartRadarPage() {
 
   const t = T[lang];
 
-  function loadCarrierForm(carName: string, mapObj: Record<string, CarrierApiConfig>) {
+  function loadCarrierForm(
+    carName: string,
+    mapObj: Record<string, CarrierApiConfig>
+  ) {
     const existing = mapObj[carName];
     setActiveCfgCarrier(carName);
     setCfgApiKey(existing?.apiKey || "");
@@ -827,7 +942,10 @@ export default function SmartRadarPage() {
           };
         }
         try {
-          localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(next));
+          localStorage.setItem(
+            "smart_radar_carrier_configs",
+            JSON.stringify(next)
+          );
         } catch {}
         return next;
       });
@@ -838,6 +956,24 @@ export default function SmartRadarPage() {
     try {
       if (typeof window !== "undefined") {
         setWebhookUrlState(window.location.origin + "/api/orders");
+        const fromProp = initialStoreSecret.trim();
+        const fromStorage =
+          localStorage.getItem("smart_radar_store_secret") || "";
+        const rawSession = localStorage.getItem("smart_radar_merchant_session");
+        let fromSession = "";
+        if (rawSession) {
+          const parsedSession = JSON.parse(rawSession) as {
+            storeSecret?: string;
+          };
+          if (typeof parsedSession.storeSecret === "string") {
+            fromSession = parsedSession.storeSecret.trim();
+          }
+        }
+        const resolved = fromProp || fromSession || fromStorage;
+        if (resolved) {
+          setWebhookSecret(resolved);
+          localStorage.setItem("smart_radar_store_secret", resolved);
+        }
       }
       const sLang = localStorage.getItem("smart_radar_lang");
       if (sLang === "ar" || sLang === "fr") setLang(sLang);
@@ -848,7 +984,7 @@ export default function SmartRadarPage() {
         loadCarrierForm("Yalidine", parsed);
       }
     } catch {}
-  }, []);
+  }, [initialStoreSecret]);
 
   useEffect(() => {
     if (webhookSecret.trim()) {
@@ -929,7 +1065,10 @@ export default function SmartRadarPage() {
     };
     setCarrierConfigs(nextMap);
     try {
-      localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(nextMap));
+      localStorage.setItem(
+        "smart_radar_carrier_configs",
+        JSON.stringify(nextMap)
+      );
     } catch {}
 
     if (webhookSecret.trim()) {
@@ -954,7 +1093,9 @@ export default function SmartRadarPage() {
           throw new Error(errData.error || "Failed to save carrier config");
         }
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : "Error saving carrier config");
+        setErrorMsg(
+          err instanceof Error ? err.message : "Error saving carrier config"
+        );
         return;
       }
     }
@@ -965,7 +1106,9 @@ export default function SmartRadarPage() {
   function isCarrierReady(carName: string | null) {
     if (!carName) return false;
     const cfg = carrierConfigs[carName];
-    return Boolean(cfg && cfg.enabled && (cfg.apiKey.trim() || cfg.apiSecret.trim()));
+    return Boolean(
+      cfg && cfg.enabled && (cfg.apiKey.trim() || cfg.apiSecret.trim())
+    );
   }
 
   async function handleDispatchOrder(order: OrderItem) {
@@ -973,8 +1116,9 @@ export default function SmartRadarPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     const car =
-      cleanCarrierLabel(carrierDraft[order.id] ?? order.carrierName ?? "Yalidine") ||
-      "Yalidine";
+      cleanCarrierLabel(
+        carrierDraft[order.id] ?? order.carrierName ?? "Yalidine"
+      ) || "Yalidine";
     const manualTrk = (trackingDraft[order.id] ?? "").trim();
 
     try {
@@ -1037,9 +1181,12 @@ export default function SmartRadarPage() {
       const codes = [16, 41, 31, 25, 19];
       const sampleWilaya = codes[Math.floor(Math.random() * codes.length)];
       const sampleName =
-        lang === "ar" ? WILAYAS_DZ[sampleWilaya].ar : WILAYAS_DZ[sampleWilaya].fr;
+        lang === "ar"
+          ? WILAYAS_DZ[sampleWilaya].ar
+          : WILAYAS_DZ[sampleWilaya].fr;
       const tag = Math.floor(100 + Math.random() * 900);
-      const custLabel = (lang === "ar" ? "زبون متجر #" : "Client boutique #") + tag;
+      const custLabel =
+        (lang === "ar" ? "زبون متجر #" : "Client boutique #") + tag;
       const phoneLabel = "055" + Math.floor(1000000 + Math.random() * 8999999);
       const amountVal = Math.floor(3 + Math.random() * 12) * 1000;
 
@@ -1056,14 +1203,17 @@ export default function SmartRadarPage() {
           wilayaCode: sampleWilaya,
           wilayaName: sampleName,
           communeName: lang === "ar" ? "المركز" : "Centre",
-          productSummary: (lang === "ar" ? "طلب متجر #" : "Commande #") + tag,
+          productSummary:
+            (lang === "ar" ? "طلب متجر #" : "Commande #") + tag,
           totalAmountDzd: amountVal,
           carrierName: "Yalidine",
           trackingCode: "",
         }),
       });
       if (!res.ok) throw new Error("Webhook test error");
-      setSuccessMsg(t.webhookTestDone + " " + custLabel + " (" + amountVal + " DZD)");
+      setSuccessMsg(
+        t.webhookTestDone + " " + custLabel + " (" + amountVal + " DZD)"
+      );
       await loadOrders();
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Error");
@@ -1093,15 +1243,21 @@ export default function SmartRadarPage() {
     try {
       const response = await fetch("/api/settings", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "x-store-secret": webhookSecret },
+        headers: {
+          "Content-Type": "application/json",
+          "x-store-secret": webhookSecret,
+        },
         body: JSON.stringify({ blacklist: next }),
       });
       if (!response.ok) throw new Error("save failed");
       const { settings } = await response.json();
-      if (!Array.isArray(settings?.blacklist)) throw new Error("invalid response");
+      if (!Array.isArray(settings?.blacklist))
+        throw new Error("invalid response");
       setBlacklist(settings.blacklist);
       setSuccessMsg(
-        lang === "ar" ? "تم تحديث القائمة السوداء." : "Liste noire mise à jour."
+        lang === "ar"
+          ? "تم تحديث القائمة السوداء."
+          : "Liste noire mise à jour."
       );
     } catch {
       setErrorMsg(
@@ -1143,7 +1299,9 @@ export default function SmartRadarPage() {
       if (requestId !== ordersRequest.current) return;
       const list: OrderItem[] = data.orders || [];
       setOrders(list);
-      setSelectedIds((prev) => prev.filter((id) => list.some((o) => o.id === id)));
+      setSelectedIds((prev) =>
+        prev.filter((id) => list.some((o) => o.id === id))
+      );
       const tm: Record<string, string> = {};
       const cm: Record<string, string> = {};
       for (const o of list) {
@@ -1167,6 +1325,7 @@ export default function SmartRadarPage() {
     setTrackingDraft({});
     setCarrierDraft({});
     loadOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [webhookSecret]);
 
   async function handleCreateOrder(e: FormEvent) {
@@ -1248,7 +1407,10 @@ export default function SmartRadarPage() {
     }
   }
 
-  async function handleInlineCarrierChange(order: OrderItem, nextCarrier: string) {
+  async function handleInlineCarrierChange(
+    order: OrderItem,
+    nextCarrier: string
+  ) {
     const cleanCar = cleanCarrierLabel(nextCarrier);
     if (!cleanCar || cleanCar === "غير محدد") return;
     const nextTrk = buildCarrierTrackingCode(
@@ -1316,7 +1478,9 @@ export default function SmartRadarPage() {
         }),
       });
       if (!res.ok) throw new Error("Cancel error");
-      setSuccessMsg(order.customerName + " -> " + statusLabel("CANCELLED", lang));
+      setSuccessMsg(
+        order.customerName + " -> " + statusLabel("CANCELLED", lang)
+      );
       await loadOrders();
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Error");
@@ -1349,7 +1513,12 @@ export default function SmartRadarPage() {
       });
       if (!res.ok) throw new Error("Attempt error");
       setSuccessMsg(
-        order.customerName + " (" + t.attempts + ": " + (order.recoveryAttempts + 1) + ")"
+        order.customerName +
+          " (" +
+          t.attempts +
+          ": " +
+          (order.recoveryAttempts + 1) +
+          ")"
       );
       await loadOrders();
     } catch (e) {
@@ -1407,7 +1576,11 @@ export default function SmartRadarPage() {
       const car = cleanCarrierLabel(
         carrierDraft[order.id] ?? order.carrierName ?? "Yalidine"
       );
-      const rawTrk = (trackingDraft[order.id] ?? order.trackingCode ?? "").trim();
+      const rawTrk = (
+        trackingDraft[order.id] ??
+        order.trackingCode ??
+        ""
+      ).trim();
       const trk = buildCarrierTrackingCode(car, rawTrk);
       setTrackingDraft((p) => ({ ...p, [order.id]: trk }));
 
@@ -1442,19 +1615,24 @@ export default function SmartRadarPage() {
     }
   }
 
-  const settingsAvailable = Boolean(settingsKey && settingsKey === webhookSecret);
+  const settingsAvailable = Boolean(
+    settingsKey && settingsKey === webhookSecret
+  );
   const activeDeliverySettings = settingsAvailable
     ? deliverySettings.filter((carrier) => carrier.active)
     : [];
   const phoneIsBlacklisted =
     settingsAvailable &&
     Boolean(cleanDigits(customerPhone)) &&
-    blacklist.some((phone) => cleanDigits(phone) === cleanDigits(customerPhone));
+    blacklist.some(
+      (phone) => cleanDigits(phone) === cleanDigits(customerPhone)
+    );
   const chosenCarrierName =
     selectedCarrier === "CUSTOM" ? customCarrier.trim() : selectedCarrier;
   const chosenCarrierSettings = settingsAvailable
     ? deliverySettings.find(
-        (carrier) => carrier.name.toLowerCase() === chosenCarrierName.toLowerCase()
+        (carrier) =>
+          carrier.name.toLowerCase() === chosenCarrierName.toLowerCase()
       )
     : undefined;
   const selectableCarriers = Array.from(
@@ -1511,7 +1689,8 @@ export default function SmartRadarPage() {
       o.productSummary.toLowerCase().includes(q);
     const okR = riskFilter === "ALL" || o.riskLevel === riskFilter;
     const okSt = statusFilter === "ALL" || o.status === statusFilter;
-    const okC = carrierFilter === "ALL" || (o.carrierName || "") === carrierFilter;
+    const okC =
+      carrierFilter === "ALL" || (o.carrierName || "") === carrierFilter;
     const okW = wilayaFilter === null || o.wilayaCode === wilayaFilter;
     const hist = getCustomerHistory(o);
     const okRep = !repeatOnly || hist.isRepeat || hist.prevReturns > 0;
@@ -1664,7 +1843,10 @@ export default function SmartRadarPage() {
             <div className="text-lg font-bold">{t.printCardTitle}</div>
             <div className="text-xs font-semibold">
               {new Date().toLocaleDateString("en-GB")} | #
-              {printOrder.id.replace(/[^a-zA-Z0-9]/g, "").slice(-8).toUpperCase()}
+              {printOrder.id
+                .replace(/[^a-zA-Z0-9]/g, "")
+                .slice(-8)
+                .toUpperCase()}
             </div>
           </div>
 
@@ -1701,14 +1883,19 @@ export default function SmartRadarPage() {
                 : ""}
             </div>
             <div>
-              <strong>{lang === "ar" ? "شركة التوصيل" : "Transporteur"}:</strong>{" "}
+              <strong>
+                {lang === "ar" ? "شركة التوصيل" : "Transporteur"}:
+              </strong>{" "}
               {cleanCarrierLabel(printOrder.carrierName)} |{" "}
               <strong>{lang === "ar" ? "رقم التتبع" : "Suivi"}:</strong>{" "}
-              <span dir="ltr">{cleanTrackingCode(printOrder.trackingCode)}</span>
+              <span dir="ltr">
+                {cleanTrackingCode(printOrder.trackingCode)}
+              </span>
             </div>
             <div>
               <strong>{t.status}:</strong> {statusLabel(printOrder.status, lang)}
-              {printOrder.status === "PENDING_CONFIRMATION" && ` (${t.unverifiedBadge})`}
+              {printOrder.status === "PENDING_CONFIRMATION" &&
+                ` (${t.unverifiedBadge})`}
               {printOrder.status === "CONFIRMED" && ` (${t.verifiedBadge})`}
             </div>
             {(printOrder.confirmationNotes || printOrder.deliveryNote) && (
@@ -1766,7 +1953,7 @@ export default function SmartRadarPage() {
             </button>
             <button
               type="button"
-              onClick={loadOrders}
+              onClick={() => loadOrders()}
               className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium"
             >
               {t.refresh}
@@ -1793,8 +1980,12 @@ export default function SmartRadarPage() {
             className="rounded-xl bg-slate-900 border border-violet-700/60 p-4 space-y-3"
           >
             <div>
-              <div className="text-sm font-semibold text-white">{t.carrierSettingsTitle}</div>
-              <div className="text-xs text-slate-400">{t.carrierSettingsSub}</div>
+              <div className="text-sm font-semibold text-white">
+                {t.carrierSettingsTitle}
+              </div>
+              <div className="text-xs text-slate-400">
+                {t.carrierSettingsSub}
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
@@ -1814,7 +2005,9 @@ export default function SmartRadarPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">{t.apiKeyLabel}</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  {t.apiKeyLabel}
+                </label>
                 <input
                   placeholder="API Key / Bearer Token"
                   value={cfgApiKey}
@@ -1870,7 +2063,9 @@ export default function SmartRadarPage() {
         {showWebhookPanel && (
           <div className="rounded-xl bg-slate-900 border border-cyan-700/60 p-4 space-y-3">
             <div>
-              <div className="text-sm font-semibold text-white">{t.webhookTitle}</div>
+              <div className="text-sm font-semibold text-white">
+                {t.webhookTitle}
+              </div>
               <div className="text-xs text-slate-400">{t.webhookSub}</div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1964,7 +2159,9 @@ export default function SmartRadarPage() {
 
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
             <div className="text-xs text-slate-400">{t.highRisk}</div>
-            <div className="text-2xl font-bold text-rose-400 mt-1">{highRiskCount}</div>
+            <div className="text-2xl font-bold text-rose-400 mt-1">
+              {highRiskCount}
+            </div>
             <div className="text-xs text-slate-400 mt-1">
               {t.blockedCount}: {settingsAvailable ? blacklist.length : "—"}
             </div>
@@ -2074,7 +2271,9 @@ export default function SmartRadarPage() {
 
         {carrierStats.length > 0 && (
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-3">
-            <div className="text-sm font-semibold text-white">{t.carrierPerf}</div>
+            <div className="text-sm font-semibold text-white">
+              {t.carrierPerf}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {carrierStats.map((st) => (
                 <button
@@ -2086,7 +2285,9 @@ export default function SmartRadarPage() {
                   className="text-start rounded-lg bg-slate-950 hover:bg-slate-800/70 border border-slate-800 p-3 space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm text-sky-400">{st.name}</span>
+                    <span className="font-semibold text-sm text-sky-400">
+                      {st.name}
+                    </span>
                     <span className="text-xs text-slate-300">
                       {st.count} {t.ordersWord}
                     </span>
@@ -2100,7 +2301,9 @@ export default function SmartRadarPage() {
                     </span>
                     <span
                       className={
-                        isCarrierReady(st.name) ? "text-emerald-400" : "text-slate-500"
+                        isCarrierReady(st.name)
+                          ? "text-emerald-400"
+                          : "text-slate-500"
                       }
                     >
                       {isCarrierReady(st.name)
@@ -2117,7 +2320,9 @@ export default function SmartRadarPage() {
         {wilayaStats.length > 0 && (
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-sm font-semibold text-white">{t.wilayaRadar}</div>
+              <div className="text-sm font-semibold text-white">
+                {t.wilayaRadar}
+              </div>
               {wilayaFilter !== null && (
                 <button
                   type="button"
@@ -2151,8 +2356,8 @@ export default function SmartRadarPage() {
                       </span>
                     </div>
                     <div className="text-[11px] text-amber-400">
-                      {t.returnedWord}: {ws.returns} ({ws.retDzd.toLocaleString("en-US")}{" "}
-                      DZD)
+                      {t.returnedWord}: {ws.returns} (
+                      {ws.retDzd.toLocaleString("en-US")} DZD)
                     </div>
                   </button>
                 );
@@ -2500,7 +2705,8 @@ export default function SmartRadarPage() {
                   const isBlocked =
                     settingsAvailable &&
                     blacklist.some(
-                      (phone) => cleanDigits(phone) === cleanDigits(order.customerPhone)
+                      (phone) =>
+                        cleanDigits(phone) === cleanDigits(order.customerPhone)
                     );
                   const deliveryFee = settingsAvailable
                     ? deliverySettings.find(
@@ -2511,7 +2717,8 @@ export default function SmartRadarPage() {
                     : undefined;
                   const hist = getCustomerHistory(order);
                   const waNum = waPhone(order.customerPhone);
-                  const selectedTpl: WaTplKey = waTemplateByOrder[order.id] || "CONFIRM";
+                  const selectedTpl: WaTplKey =
+                    waTemplateByOrder[order.id] || "CONFIRM";
                   const waMsg = encodeURIComponent(
                     buildWaMessage(order, selectedTpl, lang)
                   );
@@ -2568,11 +2775,14 @@ export default function SmartRadarPage() {
                           <div className="mt-1.5">
                             <select
                               aria-label={
-                                lang === "ar" ? "شركة التوصيل للطلب" : "Transporteur"
+                                lang === "ar"
+                                  ? "شركة التوصيل للطلب"
+                                  : "Transporteur"
                               }
                               disabled={updatingId === order.id}
                               value={
-                                currentOrderCarrier && currentOrderCarrier !== "غير محدد"
+                                currentOrderCarrier &&
+                                currentOrderCarrier !== "غير محدد"
                                   ? currentOrderCarrier
                                   : selectableCarriers[0] || "Yalidine"
                               }
@@ -2583,7 +2793,9 @@ export default function SmartRadarPage() {
                             >
                               {currentOrderCarrier &&
                                 currentOrderCarrier !== "غير محدد" &&
-                                !selectableCarriers.includes(currentOrderCarrier) && (
+                                !selectableCarriers.includes(
+                                  currentOrderCarrier
+                                ) && (
                                   <option value={currentOrderCarrier}>
                                     {currentOrderCarrier}
                                   </option>
@@ -2610,8 +2822,10 @@ export default function SmartRadarPage() {
                           )}
                           {settingsAvailable && order.status === "RETURNED" && (
                             <div className="mt-1 text-xs text-amber-200">
-                              {lang === "ar" ? "مرتجع تقديري" : "Retour estimé"}:{" "}
-                              {returnShipFeeDzd.toLocaleString("en-US")} DZD
+                              {lang === "ar"
+                                ? "مرتجع تقديري"
+                                : "Retour estimé"}
+                              : {returnShipFeeDzd.toLocaleString("en-US")} DZD
                             </div>
                           )}
                           <div
@@ -2771,7 +2985,10 @@ export default function SmartRadarPage() {
                           >
                             {expandedOrderId === order.id
                               ? t.hide
-                              : t.manage + " (" + (order.recoveryLogs?.length || 0) + ")"}
+                              : t.manage +
+                                " (" +
+                                (order.recoveryLogs?.length || 0) +
+                                ")"}
                           </button>
                         </td>
                       </tr>
@@ -2782,7 +2999,11 @@ export default function SmartRadarPage() {
                             <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-center">
                               <input
                                 placeholder={t.customCar}
-                                value={carrierDraft[order.id] ?? order.carrierName ?? ""}
+                                value={
+                                  carrierDraft[order.id] ??
+                                  order.carrierName ??
+                                  ""
+                                }
                                 onChange={(e) => {
                                   const nextCarVal = e.target.value;
                                   setCarrierDraft((p) => ({
@@ -2803,7 +3024,11 @@ export default function SmartRadarPage() {
                               />
                               <input
                                 placeholder={t.tracking}
-                                value={trackingDraft[order.id] ?? order.trackingCode ?? ""}
+                                value={
+                                  trackingDraft[order.id] ??
+                                  order.trackingCode ??
+                                  ""
+                                }
                                 onChange={(e) =>
                                   setTrackingDraft((p) => ({
                                     ...p,
@@ -2859,7 +3084,8 @@ export default function SmartRadarPage() {
                               <div className="font-semibold text-slate-300">
                                 {t.logTitle} ({order.recoveryLogs?.length || 0})
                               </div>
-                              {order.recoveryLogs && order.recoveryLogs.length > 0 ? (
+                              {order.recoveryLogs &&
+                              order.recoveryLogs.length > 0 ? (
                                 <ul className="space-y-1 text-slate-400 list-disc pr-4">
                                   {order.recoveryLogs.map((log) => (
                                     <li key={log.id}>

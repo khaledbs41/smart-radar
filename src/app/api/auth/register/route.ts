@@ -1,0 +1,83 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import {
+  generateStoreSecret,
+  hashSecretValue,
+  normalizeIdentifier,
+} from "@/lib/auth-helpers";
+
+type MerchantRow = Record<string, unknown>;
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const storeName = String(body.storeName ?? "").trim();
+    const identifierRaw = String(body.identifier ?? body.email ?? body.phone ?? "").trim();
+    const password = String(body.password ?? "");
+
+    if (!identifierRaw || password.length < 6) {
+      return NextResponse.json(
+        { error: "أدخل البريد الإلكتروني أو رقم الهاتف وكلمة سر لا تقل عن 6 أحرف" },
+        { status: 400 }
+      );
+    }
+
+    const isEmail = identifierRaw.includes("@");
+    const normId = normalizeIdentifier(identifierRaw);
+
+    const existing = await prisma.merchant.findFirst({
+      where: isEmail ? { email: normId } : { phone: normId },
+    });
+
+    if (existing) {
+      return NextResponse.json(
+        { error: "هذا الحساب مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة" },
+        { status: 409 }
+      );
+    }
+
+    const storeSecret = generateStoreSecret();
+    const resolvedStoreName =
+      storeName || (isEmail ? normId.split("@")[0] : `متجر ${normId}`);
+    const resolvedEmail = isEmail ? normId : `${normId || "merchant"}@smart-radar.local`;
+    const resolvedPhone = !isEmail ? normId : null;
+    const passwordHash = hashSecretValue(password);
+
+    const merchant = (await prisma.merchant.create({
+      data: {
+        storeName: resolvedStoreName,
+        email: resolvedEmail,
+        phone: resolvedPhone,
+        planName: "STARTER",
+        settingsJson: JSON.stringify({
+          storeSecret,
+          passwordHash,
+          subscriptionStatus: "PENDING",
+          carrierConfigs: [],
+        }),
+      } as never,
+    })) as unknown as MerchantRow;
+
+    const id = String(merchant.id ?? "");
+
+    return NextResponse.json(
+      {
+        ok: true,
+        merchant: {
+          id,
+          storeSecret,
+          storeName: String(merchant.storeName ?? resolvedStoreName),
+          email: isEmail ? normId : null,
+          phone: resolvedPhone,
+          subscriptionStatus: "PENDING",
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Register error" },
+      { status: 500 }
+    );
+  }
+}

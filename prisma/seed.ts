@@ -1,6 +1,5 @@
-﻿import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+﻿import { OrderStatus, RiskLevel } from "@prisma/client";
+import { prisma } from "../src/lib/prisma";
 
 async function main() {
   const merchant = await prisma.merchant.upsert({
@@ -28,9 +27,9 @@ async function main() {
       productSummary: "Wireless Earbuds + Smart Watch",
       unitPriceDzd: 6800,
       totalAmountDzd: 6800,
-      status: "PENDING_CONFIRMATION" as const,
+      status: OrderStatus.PENDING_CONFIRMATION,
       riskScore: 20,
-      riskLevel: "LOW" as const,
+      riskLevel: RiskLevel.LOW,
       trackingCode: "ZR-41001",
       carrierName: "ZR Express",
       confirmationNotes: "Initial contact pending",
@@ -48,9 +47,9 @@ async function main() {
       productSummary: "Skincare Set",
       unitPriceDzd: 9500,
       totalAmountDzd: 9500,
-      status: "CONFIRMED" as const,
+      status: OrderStatus.CONFIRMED,
       riskScore: 45,
-      riskLevel: "MEDIUM" as const,
+      riskLevel: RiskLevel.MEDIUM,
       trackingCode: "YL-16042",
       carrierName: "Yalidine",
       confirmationNotes: "Confirmed for stop desk",
@@ -69,9 +68,9 @@ async function main() {
       productSummary: "Sports Backpack",
       unitPriceDzd: 12400,
       totalAmountDzd: 12400,
-      status: "SHIPPED" as const,
+      status: OrderStatus.SHIPPED,
       riskScore: 78,
-      riskLevel: "HIGH" as const,
+      riskLevel: RiskLevel.HIGH,
       trackingCode: "ND-23019",
       carrierName: "Noest",
       confirmationNotes: "High value order under follow-up",
@@ -83,8 +82,8 @@ async function main() {
   for (const order of ordersData) {
     await prisma.order.upsert({
       where: { id: order.id },
-      update: order as never,
-      create: order as never,
+      update: order,
+      create: order,
     });
   }
 
@@ -96,8 +95,8 @@ async function main() {
       orderId: "ord-dz-1003",
       channel: "PHONE",
       outcome: "FOLLOW_UP_SENT",
-      actionNote: "Follow-up call to verify delivery and COD amount",
-    } as never,
+      message: "Follow-up call to verify delivery and COD amount",
+    },
   });
 
   console.log("Seed completed successfully.");
@@ -106,7 +105,7 @@ async function main() {
 main()
   .catch((err) => {
     console.error("Seed error:", err);
-    process.exit(1);
+    throw err;
   })
   .finally(async () => {
     await prisma.$disconnect();
