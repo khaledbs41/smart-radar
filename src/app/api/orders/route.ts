@@ -68,7 +68,9 @@ function normalizeOrderRow(row: OrderRow): OrderRow {
       typeof row.carrierName === "string" && row.carrierName.trim()
         ? row.carrierName.trim()
         : "Yalidine",
-    returnShippingFeeDzd: Number.isNaN(returnFee) ? 0 : Math.max(0, Math.trunc(returnFee)),
+    returnShippingFeeDzd: Number.isNaN(returnFee)
+      ? 0
+      : Math.max(0, Math.trunc(returnFee)),
     recoveryAttempts: Number(row.recoveryAttempts ?? 0),
     recoveryLogs: [],
   };
@@ -87,7 +89,9 @@ async function getOrderColumns(): Promise<Set<string>> {
   }
 }
 
-async function resolveDefaultCarrierForMerchant(merchantId: string): Promise<string> {
+async function resolveDefaultCarrierForMerchant(
+  merchantId: string
+): Promise<string> {
   try {
     const tableCheck = await prisma.$queryRaw<Array<{ exists: boolean }>>`
       SELECT EXISTS (
@@ -140,7 +144,11 @@ async function resolveDefaultCarrierForMerchant(merchantId: string): Promise<str
           if (item && typeof item === "object") {
             const c = item as OrderRow;
             const isEn = typeof c.enabled === "boolean" ? c.enabled : true;
-            if (isEn && typeof c.carrierName === "string" && c.carrierName.trim()) {
+            if (
+              isEn &&
+              typeof c.carrierName === "string" &&
+              c.carrierName.trim()
+            ) {
               return c.carrierName.trim();
             }
           }
@@ -519,29 +527,46 @@ export async function PATCH(req: NextRequest) {
       "مؤجل",
     ]);
 
+    let whatsappDebug: {
+      attempted: boolean;
+      status: string;
+      error?: string;
+    } = {
+      attempted: false,
+      status: statusChanged
+        ? "not_triggered_status"
+        : "status_unchanged",
+    };
+
     if (statusChanged && triggerStatuses.has(normalizedStatus)) {
-      try {
-        const isQrGatewayConfigured = Boolean(
-          process.env.WHATSAPP_QR_API_URL?.trim() &&
-            process.env.WHATSAPP_QR_TOKEN?.trim()
-        );
+      const hasApiUrl = Boolean(process.env.WHATSAPP_QR_API_URL?.trim());
+      const hasApiToken = Boolean(process.env.WHATSAPP_QR_TOKEN?.trim());
 
-        let storeName: string | undefined;
+      if (!hasApiUrl || !hasApiToken) {
+        whatsappDebug = {
+          attempted: false,
+          status: "skipped_missing_env",
+          error: `Missing env: WHATSAPP_QR_API_URL=${hasApiUrl}, WHATSAPP_QR_TOKEN=${hasApiToken}`,
+        };
+        console.warn("[WhatsApp PATCH] Skipped:", whatsappDebug);
+      } else {
+        whatsappDebug = { attempted: true, status: "sending" };
         try {
-          const merchantRows = await prisma.$queryRaw<
-            Array<{ id: string; storeName?: string | null }>
-          >`
-            SELECT "id", "storeName"
-            FROM "Merchant"
-            WHERE "id" = ${merchantId}
-            LIMIT 1
-          `;
-          storeName = merchantRows[0]?.storeName?.trim() || undefined;
-        } catch {
-          // نكمل الإرسال من متغيرات البيئة حتى لو اختلف شكل جدول Merchant
-        }
+          let storeName: string | undefined;
+          try {
+            const merchantRows = await prisma.$queryRaw<
+              Array<{ id: string; storeName?: string | null }>
+            >`
+              SELECT "id", "storeName"
+              FROM "Merchant"
+              WHERE "id" = ${merchantId}
+              LIMIT 1
+            `;
+            storeName = merchantRows[0]?.storeName?.trim() || undefined;
+          } catch {
+            // نكمل الإرسال من متغيرات البيئة حتى لو اختلف شكل جدول Merchant
+          }
 
-        if (isQrGatewayConfigured) {
           const customerPhone = String(
             updatedOrder.customerPhone ?? cur.customerPhone ?? ""
           ).trim();
@@ -591,13 +616,34 @@ export async function PATCH(req: NextRequest) {
             trackingCode: trackingCodeVal || undefined,
             deliveryNote: deliveryNoteVal || undefined,
           });
+
+          whatsappDebug = { attempted: true, status: "sent" };
+          console.log("[WhatsApp PATCH] Sent:", {
+            orderId,
+            status: normalizedStatus,
+          });
+        } catch (waError) {
+          const errText =
+            waError instanceof Error ? waError.message : String(waError);
+          whatsappDebug = {
+            attempted: true,
+            status: "failed",
+            error: errText,
+          };
+          console.error("[WhatsApp PATCH] Failed:", {
+            orderId,
+            status: normalizedStatus,
+            error: errText,
+          });
         }
-      } catch (waError) {
-        console.error("[WhatsApp PATCH] Unexpected error:", waError);
       }
     }
 
-    return NextResponse.json({ merchantId, order: updatedOrder });
+    return NextResponse.json({
+      merchantId,
+      order: updatedOrder,
+      whatsapp: whatsappDebug,
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to update order" },
