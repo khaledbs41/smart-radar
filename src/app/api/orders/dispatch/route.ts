@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 function getSecretFromReq(
@@ -63,24 +62,35 @@ async function safeCreateRecoveryLog(params: {
   outcome: string;
 }) {
   try {
-    const recLogModel = (
-      prisma as unknown as {
-        recoveryLog?: {
-          create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
-        };
-      }
-    ).recoveryLog;
-    if (!recLogModel) return;
-    await recLogModel.create({
-      data: {
-        orderId: params.orderId,
-        channel: params.channel,
-        message: params.message,
-        outcome: params.outcome,
-      },
-    });
+    await prisma.$executeRaw`
+      INSERT INTO "RecoveryLog" ("id", "orderId", "channel", "message", "outcome", "createdAt")
+      VALUES (gen_random_uuid()::text, ${params.orderId}, ${params.channel}, ${params.message}, ${params.outcome}, NOW())
+    `;
   } catch (logErr) {
     console.warn("Skipping recoveryLog insert:", logErr);
+  }
+}
+
+async function findCarrierConfigRaw(
+  merchantId: string,
+  carrierKey: string,
+  carrierName: string
+): Promise<Record<string, unknown> | null> {
+  try {
+    const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT *
+      FROM "CarrierConfig"
+      WHERE "merchantId" = ${merchantId}
+        AND (
+          LOWER(COALESCE("carrierKey", '')) = LOWER(${carrierKey})
+          OR LOWER(COALESCE("carrierName", '')) = LOWER(${carrierName})
+        )
+      LIMIT 1
+    `;
+    return rows[0] ?? null;
+  } catch (cfgErr) {
+    console.warn("carrierConfig lookup fallback:", cfgErr);
+    return null;
   }
 }
 
@@ -103,16 +113,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const orderRecord = await prisma.order.findUnique({
-      where: { id: orderId },
-    });
+    const orderRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT *
+      FROM "Order"
+      WHERE "id" = ${orderId}
+      LIMIT 1
+    `;
+    const order = orderRows[0];
 
-    if (!orderRecord) {
+    if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const orderAsMap = orderRecord as unknown as Record<string, unknown>;
-    const orderMerchantId = String(orderAsMap.merchantId || "");
+    const orderMerchantId = String(order.merchantId || "");
     if (orderMerchantId && orderMerchantId !== storeSecret) {
       return NextResponse.json(
         { error: "Order does not belong to this store" },
@@ -121,7 +134,7 @@ export async function POST(req: NextRequest) {
     }
 
     const existingCarrier =
-      typeof orderAsMap.carrierName === "string" ? orderAsMap.carrierName : "";
+      typeof order.carrierName === "string" ? order.carrierName : "";
     const requestedCarrierName =
       typeof body.carrierName === "string" && body.carrierName.trim()
         ? body.carrierName.trim()
@@ -131,39 +144,14 @@ export async function POST(req: NextRequest) {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_");
 
-    let config: Record<string, unknown> | null = null;
-    try {
-      const carrierConfigModel = (
-        prisma as unknown as {
-          carrierConfig?: {
-            findFirst: (
-              args: Record<string, unknown>
-            ) => Promise<Record<string, unknown> | null>;
-          };
-        }
-      ).carrierConfig;
+    const config = await findCarrierConfigRaw(
+      orderMerchantId || storeSecret,
+      carrierKey,
+      requestedCarrierName
+    );
 
-      if (carrierConfigModel) {
-        config = await carrierConfigModel.findFirst({
-          where: {
-            merchantId: orderMerchantId || storeSecret,
-            OR: [
-              { carrierKey },
-              {
-                carrierName: {
-                  equals: requestedCarrierName,
-                  mode: "insensitive",
-                },
-              },
-            ],
-          },
-        });
-      }
-    } catch (cfgErr) {
-      console.warn("carrierConfig lookup fallback:", cfgErr);
-    }
-
-    const apiKeyVal = typeof config?.apiKey === "string" ? config.apiKey.trim() : "";
+    const apiKeyVal =
+      typeof config?.apiKey === "string" ? config.apiKey.trim() : "";
     const apiSecretVal =
       typeof config?.apiSecret === "string" ? config.apiSecret.trim() : "";
     const hubIdVal = typeof config?.hubId === "string" ? config.hubId.trim() : "";
@@ -175,12 +163,12 @@ export async function POST(req: NextRequest) {
       hubIdVal === "test" ||
       storeSecret === "test";
 
-    const currentStatusStr = String(orderAsMap.status || "PENDING_CONFIRMATION");
+    const currentStatusStr = String(order.status || "PENDING_CONFIRMATION");
     const nextStatusValue =
       currentStatusStr === "PENDING_CONFIRMATION" ||
       currentStatusStr === "CONFIRMED"
-        ? OrderStatus.SHIPPED
-        : (orderRecord.status as OrderStatus);
+        ? "SHIPPED"
+        : currentStatusStr;
 
     if (isMockDispatch) {
       const mockTrackingCode =
@@ -189,24 +177,41 @@ export async function POST(req: NextRequest) {
           .toUpperCase()
           .replace(/[^A-Z0-9]+/g, "")}-${Date.now()}`;
 
-      const updatedOrder = await prisma.order.update({
-        where: { id: orderRecord.id },
-        data: {
-          carrierName: requestedCarrierName,
-          trackingCode: mockTrackingCode,
-          status: nextStatusValue,
-        },
-      });
+      await prisma.$executeRaw`
+        UPDATE "Order"
+        SET
+          "carrierName" = ${requestedCarrierName},
+          "trackingCode" = ${mockTrackingCode},
+          "status" = ${nextStatusValue}::"OrderStatus",
+          "updatedAt" = NOW()
+        WHERE "id" = ${orderId}
+      `;
+
+      const updatedRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+        SELECT *
+        FROM "Order"
+        WHERE "id" = ${orderId}
+        LIMIT 1
+      `;
 
       await safeCreateRecoveryLog({
-        orderId: orderRecord.id,
+        orderId,
         channel: "CARRIER",
         message: `محاكاة إرسال عبر ${requestedCarrierName} وتوليد رقم تتبع: ${mockTrackingCode}`,
         outcome: "DISPATCHED",
       });
 
       return NextResponse.json(
-        { order: updatedOrder, trackingCode: mockTrackingCode, mock: true },
+        {
+          order: updatedRows[0] ?? {
+            ...order,
+            carrierName: requestedCarrierName,
+            trackingCode: mockTrackingCode,
+            status: nextStatusValue,
+          },
+          trackingCode: mockTrackingCode,
+          mock: true,
+        },
         { status: 200 }
       );
     }
@@ -218,8 +223,9 @@ export async function POST(req: NextRequest) {
         typeof config?.connectorType === "string" ? config.connectorType : ""
       );
     const hasCredentials = Boolean(apiKeyVal || apiSecretVal);
+    const isEnabled = config?.enabled === undefined ? true : Boolean(config.enabled);
 
-    if (!config || !config.enabled || !targetUrl || !hasCredentials) {
+    if (!config || !isEnabled || !targetUrl || !hasCredentials) {
       return NextResponse.json(
         {
           error:
@@ -241,27 +247,27 @@ export async function POST(req: NextRequest) {
     }
 
     const productLabel = String(
-      orderAsMap.productSummary ?? orderAsMap.productName ?? "Produit"
+      order.productSummary ?? order.productName ?? "Produit"
     );
-    const communeLabel = String(orderAsMap.commune || "");
-    const wilayaLabel = String(orderAsMap.wilayaName || "");
+    const communeLabel = String(order.commune || "");
+    const wilayaLabel = String(order.wilayaName || "");
     const addressLabel = String(
-      orderAsMap.address || communeLabel || wilayaLabel || ""
+      order.address || communeLabel || wilayaLabel || ""
     );
 
     const carrierPayload = {
-      orderId: orderRecord.id,
-      externalOrderId: orderAsMap.externalOrderId ?? null,
-      customerName: orderRecord.customerName,
-      customerPhone: orderRecord.customerPhone,
-      wilayaCode: orderRecord.wilayaCode,
-      wilayaName: orderRecord.wilayaName,
+      orderId,
+      externalOrderId: order.externalOrderId ?? null,
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      wilayaCode: order.wilayaCode,
+      wilayaName: order.wilayaName,
       commune: communeLabel,
       address: addressLabel,
       productName: productLabel,
       productSummary: productLabel,
-      quantity: orderRecord.quantity,
-      totalAmountDzd: orderRecord.totalAmountDzd,
+      quantity: order.quantity,
+      totalAmountDzd: order.totalAmountDzd,
       deliveryMode: config.defaultDeliveryMode,
       hubId: hubIdVal || undefined,
     };
@@ -282,7 +288,7 @@ export async function POST(req: NextRequest) {
 
     if (!carrierRes.ok) {
       await safeCreateRecoveryLog({
-        orderId: orderRecord.id,
+        orderId,
         channel: "CARRIER",
         message: `فشل الإرسال إلى ${requestedCarrierName} (${carrierRes.status})`,
         outcome: "DISPATCH_FAILED",
@@ -312,30 +318,47 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const updatedOrder = await prisma.order.update({
-      where: { id: orderRecord.id },
-      data: {
-        carrierName: requestedCarrierName,
-        trackingCode: realTrackingCode,
-        status: nextStatusValue,
-      },
-    });
+    await prisma.$executeRaw`
+      UPDATE "Order"
+      SET
+        "carrierName" = ${requestedCarrierName},
+        "trackingCode" = ${realTrackingCode},
+        "status" = ${nextStatusValue}::"OrderStatus",
+        "updatedAt" = NOW()
+      WHERE "id" = ${orderId}
+    `;
+
+    const updatedRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT *
+      FROM "Order"
+      WHERE "id" = ${orderId}
+      LIMIT 1
+    `;
 
     await safeCreateRecoveryLog({
-      orderId: orderRecord.id,
+      orderId,
       channel: "CARRIER",
       message: `تم إرسال الطرد عبر ${requestedCarrierName} وتوليد رقم التتبع: ${realTrackingCode}`,
       outcome: "DISPATCHED",
     });
 
     return NextResponse.json(
-      { order: updatedOrder, trackingCode: realTrackingCode },
+      {
+        order: updatedRows[0] ?? {
+          ...order,
+          carrierName: requestedCarrierName,
+          trackingCode: realTrackingCode,
+          status: nextStatusValue,
+        },
+        trackingCode: realTrackingCode,
+      },
       { status: 200 }
     );
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
     console.error("POST /api/orders/dispatch error:", err);
     return NextResponse.json(
-      { error: "تعذر الاتصال بخادم شركة التوصيل حالياً" },
+      { error: `تعذر الاتصال بخادم شركة التوصيل حالياً: ${errMsg}` },
       { status: 500 }
     );
   }
