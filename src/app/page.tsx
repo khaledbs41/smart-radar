@@ -773,6 +773,39 @@ export default function SmartRadarPage() {
     setCfgEnabled(existing ? existing.enabled : false);
   }
 
+  async function loadCarrierConfigsFromApi(secret: string) {
+    if (!secret.trim()) return;
+    try {
+      const res = await fetch("/api/carriers/config", {
+        cache: "no-store",
+        headers: { "x-store-secret": secret.trim() },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = Array.isArray(data.configs) ? data.configs : [];
+      if (!list.length) return;
+      setCarrierConfigs((prev) => {
+        const next: Record<string, CarrierApiConfig> = { ...prev };
+        for (const item of list) {
+          const name = String(item.carrierName || "").trim();
+          if (!name) continue;
+          next[name] = {
+            carrierName: name,
+            apiKey: String(item.apiKey || ""),
+            apiSecret: String(item.apiSecret || ""),
+            defaultDeliveryMode:
+              item.defaultDeliveryMode === "STOP_DESK" ? "STOP_DESK" : "HOME",
+            enabled: Boolean(item.enabled),
+          };
+        }
+        try {
+          localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } catch {}
+  }
+
   useEffect(() => {
     try {
       if (typeof window !== "undefined") {
@@ -788,6 +821,12 @@ export default function SmartRadarPage() {
       }
     } catch {}
   }, []);
+
+  useEffect(() => {
+    if (webhookSecret.trim()) {
+      loadCarrierConfigsFromApi(webhookSecret);
+    }
+  }, [webhookSecret]);
 
   useEffect(() => {
     if (!printOrder) return;
@@ -810,29 +849,60 @@ export default function SmartRadarPage() {
     setDeliverySettings(settings.carrierConfigs);
   }
 
-  function handleSaveCarrierConfig(e: FormEvent) {
+  async function handleSaveCarrierConfig(e: FormEvent) {
     e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const nextCfg: CarrierApiConfig = {
+      carrierName: activeCfgCarrier,
+      apiKey: cfgApiKey.trim(),
+      apiSecret: cfgApiSecret.trim(),
+      defaultDeliveryMode: cfgMode,
+      enabled: cfgEnabled,
+    };
     const nextMap: Record<string, CarrierApiConfig> = {
       ...carrierConfigs,
-      [activeCfgCarrier]: {
-        carrierName: activeCfgCarrier,
-        apiKey: cfgApiKey.trim(),
-        apiSecret: cfgApiSecret.trim(),
-        defaultDeliveryMode: cfgMode,
-        enabled: cfgEnabled && Boolean(cfgApiKey.trim()),
-      },
+      [activeCfgCarrier]: nextCfg,
     };
     setCarrierConfigs(nextMap);
     try {
       localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(nextMap));
     } catch {}
+
+    if (webhookSecret.trim()) {
+      try {
+        const res = await fetch("/api/carriers/config", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-store-secret": webhookSecret.trim(),
+          },
+          body: JSON.stringify({
+            storeSecret: webhookSecret.trim(),
+            carrierName: nextCfg.carrierName,
+            apiKey: nextCfg.apiKey,
+            apiSecret: nextCfg.apiSecret,
+            defaultDeliveryMode: nextCfg.defaultDeliveryMode,
+            enabled: nextCfg.enabled,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || "Failed to save carrier config");
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Error saving carrier config");
+        return;
+      }
+    }
+
     setSuccessMsg(t.savedCarrierCfgMsg + ": " + activeCfgCarrier);
   }
 
   function isCarrierReady(carName: string | null) {
     if (!carName) return false;
     const cfg = carrierConfigs[carName];
-    return Boolean(cfg && cfg.enabled && cfg.apiKey.trim());
+    return Boolean(cfg && cfg.enabled && (cfg.apiKey.trim() || cfg.apiSecret.trim()));
   }
 
   async function handleDispatchOrder(order: OrderItem) {
@@ -842,47 +912,39 @@ export default function SmartRadarPage() {
     const car =
       cleanCarrierLabel(carrierDraft[order.id] ?? order.carrierName ?? "Yalidine") ||
       "Yalidine";
-    const existingTrk = (trackingDraft[order.id] ?? order.trackingCode ?? "").trim();
-    const generatedTrk =
-      existingTrk ||
-      (car.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || "TRK") +
-        "-" +
-        order.wilayaCode +
-        "-" +
-        order.id.slice(-5).toUpperCase();
+    const manualTrk = (trackingDraft[order.id] ?? "").trim();
 
     try {
-      const res = await fetch("/api/orders", {
-        method: "PATCH",
+      const res = await fetch("/api/orders/dispatch", {
+        method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-store-secret": webhookSecret,
-          "x-locale": lang,
         },
         body: JSON.stringify({
           storeSecret: webhookSecret,
-          locale: lang,
           orderId: order.id,
           carrierName: car,
-          trackingCode: generatedTrk,
-          status: order.status === "PENDING_CONFIRMATION" ? "SHIPPED" : order.status,
-          channel: "CARRIER",
-          actionNote:
-            "API dispatch (" +
-            (carrierConfigs[car]?.defaultDeliveryMode || "HOME") +
-            ", key:" +
-            (carrierConfigs[car]?.enabled && carrierConfigs[car]?.apiKey ? "READY" : "MANUAL") +
-            ") -> " +
-            car +
-            " (" +
-            generatedTrk +
-            ")",
-          outcome: "DISPATCHED",
+          ...(manualTrk ? { trackingCode: manualTrk } : {}),
         }),
       });
-      if (!res.ok) throw new Error("Dispatch error");
-      setTrackingDraft((p) => ({ ...p, [order.id]: generatedTrk }));
-      setSuccessMsg(t.dispatchDoneMsg + " " + order.customerName + " [" + generatedTrk + "]");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Dispatch error");
+      }
+      const finalTrk =
+        typeof data.trackingCode === "string" && data.trackingCode
+          ? data.trackingCode
+          : data.order?.trackingCode || manualTrk || "";
+      if (finalTrk) {
+        setTrackingDraft((p) => ({ ...p, [order.id]: finalTrk }));
+      }
+      setSuccessMsg(
+        t.dispatchDoneMsg +
+          " " +
+          order.customerName +
+          (finalTrk ? " [" + finalTrk + "]" : "")
+      );
       await loadOrders();
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Error");
@@ -1294,7 +1356,7 @@ export default function SmartRadarPage() {
     )
   );
   const readyApiCount = Object.values(carrierConfigs).filter(
-    (c) => c.enabled && Boolean(c.apiKey.trim())
+    (c) => c.enabled && Boolean(c.apiKey.trim() || c.apiSecret.trim())
   ).length;
 
   function getCustomerHistory(order: OrderItem) {

@@ -22,26 +22,52 @@ enum RiskLevel {
   HIGH
 }
 
+enum DeliveryMode {
+  HOME
+  STOP_DESK
+}
+
 model Merchant {
-  id                  String   @id @default(cuid())
+  id                  String          @id @default(cuid())
   storeName           String
   phone               String?
-  email               String   @unique
-  planName            String   @default("STARTER")
+  email               String          @unique
+  planName            String          @default("STARTER")
   settingsJson        String?
-  whatsappEnabled     Boolean  @default(false)
+  whatsappEnabled     Boolean         @default(false)
   whatsappPhoneId     String?
   whatsappAccessToken String?
-  whatsappTemplate    String?  @default("cod_no_answer_ar")
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  whatsappTemplate    String?         @default("cod_no_answer_ar")
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
   orders              Order[]
+  carrierConfigs      CarrierConfig[]
+}
+
+model CarrierConfig {
+  id                  String       @id @default(cuid())
+  merchantId          String
+  merchant            Merchant     @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  carrierKey          String
+  carrierName         String
+  connectorType       String       @default("CUSTOM_HTTP")
+  endpointUrl         String?
+  apiKey              String?
+  apiSecret           String?
+  hubId               String?
+  defaultDeliveryMode DeliveryMode @default(HOME)
+  enabled             Boolean      @default(false)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@unique([merchantId, carrierKey])
+  @@index([merchantId])
 }
 
 model Order {
-  id              String      @id @default(cuid())
+  id              String        @id @default(cuid())
   merchantId      String
-  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  merchant        Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   externalOrderId String?
   customerName    String
   customerPhone   String
@@ -50,19 +76,19 @@ model Order {
   commune         String?
   address         String?
   productName     String
-  quantity        Int         @default(1)
+  quantity        Int           @default(1)
   unitPriceDzd    Int
-  shippingFeeDzd  Int         @default(0)
+  shippingFeeDzd  Int           @default(0)
   totalAmountDzd  Int
   carrierName     String?
   trackingCode    String?
-  status          OrderStatus @default(PENDING_CONFIRMATION)
-  riskScore       Int         @default(0)
-  riskLevel       RiskLevel   @default(LOW)
+  status          OrderStatus   @default(PENDING_CONFIRMATION)
+  riskScore       Int           @default(0)
+  riskLevel       RiskLevel     @default(LOW)
   riskReasons     String?
   deliveryNote    String?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
   recoveryLogs    RecoveryLog[]
 
   @@index([merchantId, status])
@@ -75,7 +101,7 @@ model RecoveryLog {
   orderId   String
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   channel   String
-  message   String
+  message   String?  @default("")
   sentAt    DateTime @default(now())
   replied   Boolean  @default(false)
   outcome   String?
