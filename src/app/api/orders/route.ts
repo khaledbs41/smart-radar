@@ -8,14 +8,11 @@ type RiskResult = {
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
 };
 
-type ColumnMeta = {
-  dataType: string;
-  udtName: string;
-};
+type OrderRow = Record<string, unknown>;
 
 function resolveMerchantId(
   req: NextRequest,
-  body?: Record<string, unknown>
+  body?: OrderRow
 ): string {
   const headerSecret = req.headers.get("x-store-secret")?.trim();
   const bodySecret =
@@ -58,7 +55,7 @@ function computeRisk(params: {
   return { riskScore: clamped, riskLevel };
 }
 
-function normalizeOrderRow(row: Record<string, unknown>) {
+function normalizeOrderRow(row: OrderRow): OrderRow {
   const productSummary = String(row.productSummary ?? row.productName ?? "");
   return {
     ...row,
@@ -72,45 +69,17 @@ function normalizeOrderRow(row: Record<string, unknown>) {
   };
 }
 
-async function getOrderColumnsMeta(): Promise> {
-  const map = new Map<string, ColumnMeta>();
+async function getOrderColumns(): Promise<Set<string>> {
   try {
-    const cols = await prisma.$queryRaw<
-      Array<{ column_name: string; data_type: string; udt_name: string }>
-    >`
-      SELECT column_name, data_type, udt_name
+    const rows = await prisma.$queryRaw<Array<{ column_name: string }>>`
+      SELECT column_name
       FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'Order'
     `;
-    for (const c of cols) {
-      map.set(c.column_name, {
-        dataType: c.data_type,
-        udtName: c.udt_name,
-      });
-    }
+    return new Set(rows.map((r) => r.column_name));
   } catch {
-    // في حال تعذر قراءة information_schema نترك الخريطة فارغة لتفادي الكسر
+    return new Set<string>();
   }
-  return map;
-}
-
-function formatParamExpr(
-  cols: Map<string, ColumnMeta>,
-  colName: string,
-  paramIndex: number,
-  expectedEnumUdt?: string
-): string | null {
-  if (cols.size > 0 && !cols.has(colName)) {
-    return null;
-  }
-  const meta = cols.get(colName);
-  if (meta && meta.dataType === "USER-DEFINED") {
-    const udt = expectedEnumUdt || meta.udtName;
-    if (udt && /^[a-zA-Z0-9_]+$/.test(udt)) {
-      return `$${paramIndex}::"${udt}"`;
-    }
-  }
-  return `$${paramIndex}`;
 }
 
 export async function GET(req: NextRequest) {
@@ -123,15 +92,17 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+    const rows = await prisma.$queryRaw<Array<OrderRow>>`
       SELECT *
       FROM "Order"
       WHERE "merchantId" = ${merchantId}
       ORDER BY "createdAt" DESC
     `;
 
-    const orders = rows.map(normalizeOrderRow);
-    return NextResponse.json({ merchantId, orders });
+    return NextResponse.json({
+      merchantId,
+      orders: rows.map(normalizeOrderRow),
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load orders" },
@@ -142,7 +113,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as Record<string, unknown>;
+    const body = (await req.json()) as OrderRow;
     const merchantId = resolveMerchantId(req, body);
     if (!isValidStoreSecret(merchantId)) {
       return NextResponse.json(
@@ -150,8 +121,6 @@ export async function POST(req: NextRequest) {
         { status: 401 }
       );
     }
-
-    const cols = await getOrderColumnsMeta();
 
     const customerName =
       String(body.customerName || "").trim() || "زبون تجريبي";
@@ -164,11 +133,11 @@ export async function POST(req: NextRequest) {
         ? body.communeName.trim()
         : typeof body.commune === "string" && body.commune.trim()
           ? body.commune.trim()
-          : null;
+          : "غير محدد";
     const address =
       typeof body.address === "string" && body.address.trim()
         ? body.address.trim()
-        : null;
+        : commune;
     const productSummary =
       String(body.productSummary || body.productName || "").trim() ||
       "Produit";
@@ -210,70 +179,65 @@ export async function POST(req: NextRequest) {
     const safeUnitPrice = Number.isNaN(unitPriceDzd)
       ? safeAmount
       : Math.trunc(unitPriceDzd);
-    const safeCommune = commune || "غير محدد";
-    const safeAddress = address || safeCommune;
     const risk = computeRisk({
       totalAmountDzd: safeAmount,
       wilayaCode: safeWilayaCode,
       recoveryAttempts: 0,
     });
 
+    const cols = await getOrderColumns();
     const orderId = randomUUID();
-    const insertedCols: string[] = [];
-    const insertedExprs: string[] = [];
+    const colList: string[] = [];
+    const valList: string[] = [];
     const params: unknown[] = [];
 
-    const pushField = (
-      col: string,
-      val: unknown,
-      expectedEnumUdt?: string
-    ) => {
+    const addField = (col: string, val: unknown, cast?: string) => {
       if (cols.size > 0 && !cols.has(col)) return;
       params.push(val);
-      const expr = formatParamExpr(cols, col, params.length, expectedEnumUdt);
-      if (expr) {
-        insertedCols.push(`"${col}"`);
-        insertedExprs.push(expr);
-      }
+      colList.push(`"${col}"`);
+      valList.push(`$${params.length}${cast ? `::"${cast}"` : ""}`);
     };
 
-    pushField("id", orderId);
-    pushField("merchantId", merchantId);
-    pushField("customerName", customerName);
-    pushField("customerPhone", customerPhone);
-    pushField("wilayaCode", safeWilayaCode);
-    pushField("wilayaName", wilayaName);
-    pushField("commune", safeCommune);
-    pushField("address", safeAddress);
-    pushField("productSummary", productSummary);
-    pushField("productName", productSummary);
-    pushField("quantity", quantity);
-    pushField("unitPriceDzd", safeUnitPrice);
-    pushField("shippingFeeDzd", shippingFeeDzd);
-    pushField("totalAmountDzd", safeAmount);
-    pushField("status", "PENDING_CONFIRMATION", "OrderStatus");
-    pushField("riskScore", risk.riskScore);
-    pushField("riskLevel", risk.riskLevel, "RiskLevel");
-    pushField("recoveryAttempts", 0);
-    pushField("carrierName", carrierName);
-    pushField("trackingCode", trackingCode);
+    addField("id", orderId);
+    addField("merchantId", merchantId);
+    addField("customerName", customerName);
+    addField("customerPhone", customerPhone);
+    addField("wilayaCode", safeWilayaCode);
+    addField("wilayaName", wilayaName);
+    addField("commune", commune);
+    addField("address", address);
+    addField("productSummary", productSummary);
+    addField("productName", productSummary);
+    addField("quantity", quantity);
+    addField("unitPriceDzd", safeUnitPrice);
+    addField("shippingFeeDzd", shippingFeeDzd);
+    addField("totalAmountDzd", safeAmount);
+    addField("status", "PENDING_CONFIRMATION", "OrderStatus");
+    addField("riskScore", risk.riskScore);
+    addField("riskLevel", risk.riskLevel, "RiskLevel");
+    addField("recoveryAttempts", 0);
+    addField("carrierName", carrierName);
+    addField("trackingCode", trackingCode);
 
     if (cols.size === 0 || cols.has("createdAt")) {
-      insertedCols.push(`"createdAt"`);
-      insertedExprs.push(`NOW()`);
+      colList.push(`"createdAt"`);
+      valList.push(`NOW()`);
     }
     if (cols.size === 0 || cols.has("updatedAt")) {
-      insertedCols.push(`"updatedAt"`);
-      insertedExprs.push(`NOW()`);
+      colList.push(`"updatedAt"`);
+      valList.push(`NOW()`);
     }
 
-    const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
-      `INSERT INTO "Order" (${insertedCols.join(", ")}) VALUES (${insertedExprs.join(", ")}) RETURNING *`,
+    const sql = `INSERT INTO "Order" (${colList.join(", ")}) VALUES (${valList.join(", ")}) RETURNING *`;
+    const rows = await prisma.$queryRawUnsafe<Array<OrderRow>>(
+      sql,
       ...params
     );
 
-    const createdOrder = normalizeOrderRow(rows[0] ?? { id: orderId });
-    return NextResponse.json({ merchantId, order: createdOrder }, { status: 201 });
+    return NextResponse.json(
+      { merchantId, order: normalizeOrderRow(rows[0] ?? { id: orderId }) },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to create order" },
@@ -284,7 +248,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const body = (await req.json()) as Record<string, unknown>;
+    const body = (await req.json()) as OrderRow;
     const merchantId = resolveMerchantId(req, body);
     if (!isValidStoreSecret(merchantId)) {
       return NextResponse.json(
@@ -298,9 +262,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
     }
 
-    const cols = await getOrderColumnsMeta();
-
-    const existingRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+    const existingRows = await prisma.$queryRaw<Array<OrderRow>>`
       SELECT *
       FROM "Order"
       WHERE "id" = ${orderId} AND "merchantId" = ${merchantId}
@@ -314,6 +276,8 @@ export async function PATCH(req: NextRequest) {
         { status: 404 }
       );
     }
+
+    const cols = await getOrderColumns();
 
     const incAttempt = Boolean(body.incrementAttempt);
     const currentAttempts = Number(cur.recoveryAttempts ?? 0);
@@ -378,16 +342,15 @@ export async function PATCH(req: NextRequest) {
       outcome: outcomeVal,
     });
 
-    const setClauses: string[] = [];
+    const setParts: string[] = [];
     const updateParams: unknown[] = [];
 
-    const addSet = (col: string, val: unknown, expectedEnumUdt?: string) => {
+    const addSet = (col: string, val: unknown, cast?: string) => {
       if (cols.size > 0 && !cols.has(col)) return;
       updateParams.push(val);
-      const expr = formatParamExpr(cols, col, updateParams.length, expectedEnumUdt);
-      if (expr) {
-        setClauses.push(`"${col}" = ${expr}`);
-      }
+      setParts.push(
+        `"${col}" = $${updateParams.length}${cast ? `::"${cast}"` : ""}`
+      );
     };
 
     addSet("status", nextStatus, "OrderStatus");
@@ -399,18 +362,17 @@ export async function PATCH(req: NextRequest) {
     addSet("riskLevel", risk.riskLevel, "RiskLevel");
 
     if (cols.size === 0 || cols.has("updatedAt")) {
-      setClauses.push(`"updatedAt" = NOW()`);
+      setParts.push(`"updatedAt" = NOW()`);
     }
 
     updateParams.push(orderId);
-    const idIdx = updateParams.length;
+    const idParam = `$${updateParams.length}`;
     updateParams.push(merchantId);
-    const merchantIdx = updateParams.length;
+    const merchantParam = `$${updateParams.length}`;
 
-    const updatedRows = await prisma.$queryRawUnsafe<
-      Array<Record<string, unknown>>
-    >(
-      `UPDATE "Order" SET ${setClauses.join(", ")} WHERE "id" = $${idIdx} AND "merchantId" = $${merchantIdx} RETURNING *`,
+    const updateSql = `UPDATE "Order" SET ${setParts.join(", ")} WHERE "id" = ${idParam} AND "merchantId" = ${merchantParam} RETURNING *`;
+    const updatedRows = await prisma.$queryRawUnsafe<Array<OrderRow>>(
+      updateSql,
       ...updateParams
     );
 
@@ -423,12 +385,8 @@ export async function PATCH(req: NextRequest) {
         trackingCode: nextTracking,
       }
     );
-    const updatedRecord: Record<string, unknown> = updatedOrder;
-    const curRecord: Record<string, unknown> = cur;
 
-    const normalizedStatus = String(
-      updatedRecord.status ?? curRecord.status ?? nextStatus
-    ).trim();
+    const normalizedStatus = String(updatedOrder.status ?? nextStatus).trim();
     const statusChanged = normalizedStatus !== currentStatus;
 
     const triggerStatuses = new Set([
@@ -476,54 +434,38 @@ export async function PATCH(req: NextRequest) {
 
         if (isQrGatewayConfigured) {
           const customerPhone = String(
-            updatedRecord.customerPhone ??
-              curRecord.customerPhone ??
-              updatedRecord.phone ??
-              curRecord.phone ??
-              ""
+            updatedOrder.customerPhone ?? cur.customerPhone ?? ""
           ).trim();
           const customerName = String(
-            updatedRecord.customerName ?? curRecord.customerName ?? ""
+            updatedOrder.customerName ?? cur.customerName ?? ""
           ).trim();
-
           const productSummaryVal = String(
-            updatedRecord.productSummary ??
-              curRecord.productSummary ??
-              updatedRecord.productName ??
-              curRecord.productName ??
-              ""
+            updatedOrder.productSummary ?? cur.productSummary ?? ""
           ).trim();
-
           const quantityVal =
-            Number(updatedRecord.quantity ?? curRecord.quantity ?? 1) || 1;
-
+            Number(updatedOrder.quantity ?? cur.quantity ?? 1) || 1;
           const amountRaw = Number(
-            updatedRecord.totalAmountDzd ?? curRecord.totalAmountDzd ?? 0
+            updatedOrder.totalAmountDzd ?? cur.totalAmountDzd ?? 0
           );
           const totalAmountVal =
             Number.isNaN(amountRaw) || amountRaw <= 0 ? undefined : amountRaw;
-
           const wilayaNameVal = String(
-            updatedRecord.wilayaName ?? curRecord.wilayaName ?? ""
+            updatedOrder.wilayaName ?? cur.wilayaName ?? ""
           ).trim();
-
           const communeVal = String(
-            updatedRecord.commune ?? curRecord.commune ?? ""
+            updatedOrder.commune ?? cur.commune ?? ""
           ).trim();
-
           const carrierNameVal = String(
-            updatedRecord.carrierName ?? curRecord.carrierName ?? ""
+            updatedOrder.carrierName ?? cur.carrierName ?? ""
           ).trim();
-
           const trackingCodeVal = String(
-            updatedRecord.trackingCode ?? curRecord.trackingCode ?? ""
+            updatedOrder.trackingCode ?? cur.trackingCode ?? ""
           ).trim();
-
           const deliveryNoteVal = String(
-            updatedRecord.deliveryNote ?? curRecord.deliveryNote ?? ""
+            updatedOrder.deliveryNote ?? cur.deliveryNote ?? ""
           ).trim();
 
-          const waResult = await sendOrderWhatsAppNotification({
+          await sendOrderWhatsAppNotification({
             customerPhone,
             customerName,
             orderId,
@@ -540,35 +482,9 @@ export async function PATCH(req: NextRequest) {
             trackingCode: trackingCodeVal || undefined,
             deliveryNote: deliveryNoteVal || undefined,
           });
-
-          if (!waResult.ok) {
-            console.error("[WhatsApp PATCH] Send failed:", {
-              merchantId,
-              orderId,
-              status: normalizedStatus,
-              error: waResult.error,
-              raw: waResult.raw,
-            });
-          } else {
-            console.log("[WhatsApp PATCH] Sent successfully:", {
-              merchantId,
-              orderId,
-              status: normalizedStatus,
-              messageId: waResult.messageId,
-            });
-          }
-        } else {
-          console.warn("[WhatsApp PATCH] Skipped - missing QR env vars:", {
-            merchantId,
-            orderId,
-          });
         }
       } catch (waError) {
-        console.error("[WhatsApp PATCH] Unexpected error:", {
-          merchantId,
-          orderId,
-          error: waError instanceof Error ? waError.message : String(waError),
-        });
+        console.error("[WhatsApp PATCH] Unexpected error:", waError);
       }
     }
 
