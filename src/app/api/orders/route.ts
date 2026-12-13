@@ -10,10 +10,7 @@ type RiskResult = {
 
 type OrderRow = Record<string, unknown>;
 
-function resolveMerchantId(
-  req: NextRequest,
-  body?: OrderRow
-): string {
+function resolveMerchantId(req: NextRequest, body?: OrderRow): string {
   const headerSecret = req.headers.get("x-store-secret")?.trim();
   const bodySecret =
     typeof body?.storeSecret === "string" ? body.storeSecret.trim() : "";
