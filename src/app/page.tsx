@@ -36,6 +36,7 @@ type OrderItem = {
   quantity?: number;
   unitPriceDzd?: number;
   shippingFeeDzd?: number;
+  returnShippingFeeDzd?: number;
   totalAmountDzd: number;
   status: string;
   riskScore: number;
@@ -727,6 +728,9 @@ export default function SmartRadarPage() {
   const [printOrder, setPrintOrder] = useState<OrderItem | null>(null);
   const [blacklist, setBlacklist] = useState<string[]>([]);
   const [returnShipFeeDzd, setReturnShipFeeDzd] = useState<number>(0);
+  const [editingReturnFee, setEditingReturnFee] = useState(false);
+  const [returnFeeDraft, setReturnFeeDraft] = useState<string>("0");
+  const [savingReturnFee, setSavingReturnFee] = useState(false);
   const [deliverySettings, setDeliverySettings] = useState<MerchantSettings["carrierConfigs"]>([]);
   const [settingsKey, setSettingsKey] = useState("");
 
@@ -845,8 +849,43 @@ export default function SmartRadarPage() {
 
   function applyMerchantSettings(settings: MerchantSettings) {
     setReturnShipFeeDzd(settings.returnShipFeeDzd);
+    setReturnFeeDraft(String(settings.returnShipFeeDzd ?? 0));
     setBlacklist(settings.blacklist);
     setDeliverySettings(settings.carrierConfigs);
+  }
+
+  async function handleSaveReturnShipFee() {
+    const secret = (webhookSecret || settingsKey).trim();
+    if (!secret) return;
+    const numericFee = Math.max(0, Math.trunc(Number(returnFeeDraft) || 0));
+    setSavingReturnFee(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-store-secret": secret,
+        },
+        body: JSON.stringify({ returnShipFeeDzd: numericFee }),
+      });
+      if (!res.ok) throw new Error("Failed to save return fee");
+      const data = await res.json().catch(() => ({}));
+      const savedFee =
+        typeof data.settings?.returnShipFeeDzd === "number"
+          ? data.settings.returnShipFeeDzd
+          : numericFee;
+      setReturnShipFeeDzd(savedFee);
+      setReturnFeeDraft(String(savedFee));
+      setSettingsKey(secret);
+      setEditingReturnFee(false);
+      setSuccessMsg(`${t.returnShipCostLabel}: ${savedFee} DZD`);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Error");
+    } finally {
+      setSavingReturnFee(false);
+    }
   }
 
   async function handleSaveCarrierConfig(e: FormEvent) {
@@ -1185,6 +1224,41 @@ export default function SmartRadarPage() {
     }
   }
 
+  async function handleInlineCarrierChange(order: OrderItem, nextCarrier: string) {
+    const cleanCar = cleanCarrierLabel(nextCarrier);
+    if (!cleanCar || cleanCar === "غير محدد") return;
+    setUpdatingId(order.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setCarrierDraft((p) => ({ ...p, [order.id]: cleanCar }));
+    try {
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-store-secret": webhookSecret,
+          "x-locale": lang,
+        },
+        body: JSON.stringify({
+          storeSecret: webhookSecret,
+          locale: lang,
+          orderId: order.id,
+          carrierName: cleanCar,
+          channel: "CARRIER",
+          actionNote: "Carrier -> " + cleanCar,
+          outcome: "CARRIER_UPDATED",
+        }),
+      });
+      if (!res.ok) throw new Error("Carrier update error");
+      setSuccessMsg(cleanCar);
+      await loadOrders();
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Error");
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
   async function handleQuickCancel(order: OrderItem) {
     setUpdatingId(order.id);
     setErrorMsg(null);
@@ -1348,6 +1422,18 @@ export default function SmartRadarPage() {
         (carrier) => carrier.name.toLowerCase() === chosenCarrierName.toLowerCase()
       )
     : undefined;
+  const selectableCarriers = Array.from(
+    new Set(
+      [
+        ...Object.keys(carrierConfigs),
+        ...(settingsAvailable ? deliverySettings.map((c) => c.name) : []),
+        ...CARRIERS.filter((c) => c !== "CUSTOM"),
+        ...orders.map((o) => o.carrierName || ""),
+      ]
+        .map((name) => cleanCarrierLabel(name))
+        .filter((name) => Boolean(name && name !== "غير محدد"))
+    )
+  );
   const activeCarriers = Array.from(
     new Set(
       orders
@@ -1902,22 +1988,52 @@ export default function SmartRadarPage() {
             <label className="block text-xs text-slate-400 mb-1">
               {t.returnShipCostLabel}
             </label>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm">
-              <span>
-                {settingsKey && settingsKey === webhookSecret
-                  ? `${returnShipFeeDzd} DZD`
-                  : lang === "ar"
-                    ? "غير متصل"
-                    : "Non connecté"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowMerchantSettings(true)}
-                className="text-cyan-300 underline"
-              >
-                {lang === "ar" ? "تعديل" : "Modifier"}
-              </button>
-            </div>
+            {editingReturnFee ? (
+              <div className="flex items-center gap-1.5 rounded-lg border border-cyan-700/70 bg-slate-950 px-2 py-1 text-sm">
+                <input
+                  type="number"
+                  min={0}
+                  value={returnFeeDraft}
+                  onChange={(e) => setReturnFeeDraft(e.target.value)}
+                  className="w-24 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  disabled={savingReturnFee}
+                  onClick={handleSaveReturnShipFee}
+                  className="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-xs text-white"
+                >
+                  {savingReturnFee ? "..." : lang === "ar" ? "حفظ" : "OK"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingReturnFee(false)}
+                  className="rounded bg-slate-800 hover:bg-slate-700 px-2 py-1 text-xs text-slate-300"
+                >
+                  {lang === "ar" ? "إلغاء" : "Annuler"}
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm">
+                <span>
+                  {settingsKey && settingsKey === webhookSecret
+                    ? `${returnShipFeeDzd} DZD`
+                    : lang === "ar"
+                      ? "غير متصل"
+                      : "Non connecté"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReturnFeeDraft(String(returnShipFeeDzd ?? 0));
+                    setEditingReturnFee(true);
+                  }}
+                  className="text-cyan-300 underline"
+                >
+                  {lang === "ar" ? "تعديل" : "Modifier"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2364,6 +2480,9 @@ export default function SmartRadarPage() {
                   const waMsg = encodeURIComponent(
                     buildWaMessage(order, selectedTpl, lang)
                   );
+                  const currentOrderCarrier = cleanCarrierLabel(
+                    carrierDraft[order.id] ?? order.carrierName ?? ""
+                  );
 
                   return (
                     <React.Fragment key={order.id}>
@@ -2411,9 +2530,40 @@ export default function SmartRadarPage() {
                           <div className="text-xs text-slate-400">
                             {order.communeName || "-"}
                           </div>
-                          <div className="text-[11px] text-sky-400 mt-1">
-                            {cleanCarrierLabel(order.carrierName)}
-                            {order.trackingCode ? " | " + order.trackingCode : ""}
+                          <div className="mt-1.5">
+                            <select
+                              aria-label={
+                                lang === "ar" ? "شركة التوصيل للطلب" : "Transporteur"
+                              }
+                              disabled={updatingId === order.id}
+                              value={
+                                currentOrderCarrier && currentOrderCarrier !== "غير محدد"
+                                  ? currentOrderCarrier
+                                  : selectableCarriers[0] || "Yalidine"
+                              }
+                              onChange={(e) =>
+                                handleInlineCarrierChange(order, e.target.value)
+                              }
+                              className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-sky-300 max-w-[165px]"
+                            >
+                              {currentOrderCarrier &&
+                                currentOrderCarrier !== "غير محدد" &&
+                                !selectableCarriers.includes(currentOrderCarrier) && (
+                                  <option value={currentOrderCarrier}>
+                                    {currentOrderCarrier}
+                                  </option>
+                                )}
+                              {selectableCarriers.map((carName) => (
+                                <option key={carName} value={carName}>
+                                  {carName}
+                                </option>
+                              ))}
+                            </select>
+                            {order.trackingCode && (
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                {order.trackingCode}
+                              </div>
+                            )}
                           </div>
                           {deliveryFee !== undefined && (
                             <div className="mt-1 text-xs text-slate-300">
