@@ -92,6 +92,30 @@ function cleanTrackingCode(tracking?: string | null): string {
   return raw;
 }
 
+function buildCarrierTrackingCode(
+  carrierName: string,
+  currentTracking?: string | null
+): string {
+  const cleanCar = cleanCarrierLabel(carrierName);
+  const slug =
+    cleanCar
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "CARRIER";
+
+  const trimmed = (currentTracking || "").trim();
+  if (
+    !trimmed ||
+    trimmed.toUpperCase().startsWith("MOCK-") ||
+    !trimmed.toUpperCase().includes(slug)
+  ) {
+    const suffix =
+      String(Date.now()).slice(-8) + String(Math.floor(10 + Math.random() * 89));
+    return `MOCK-${slug}-${suffix}`;
+  }
+  return trimmed;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -1227,10 +1251,17 @@ export default function SmartRadarPage() {
   async function handleInlineCarrierChange(order: OrderItem, nextCarrier: string) {
     const cleanCar = cleanCarrierLabel(nextCarrier);
     if (!cleanCar || cleanCar === "غير محدد") return;
+    const nextTrk = buildCarrierTrackingCode(
+      cleanCar,
+      trackingDraft[order.id] ?? order.trackingCode
+    );
+
     setUpdatingId(order.id);
     setErrorMsg(null);
     setSuccessMsg(null);
     setCarrierDraft((p) => ({ ...p, [order.id]: cleanCar }));
+    setTrackingDraft((p) => ({ ...p, [order.id]: nextTrk }));
+
     try {
       const res = await fetch("/api/orders", {
         method: "PATCH",
@@ -1244,13 +1275,14 @@ export default function SmartRadarPage() {
           locale: lang,
           orderId: order.id,
           carrierName: cleanCar,
+          trackingCode: nextTrk,
           channel: "CARRIER",
-          actionNote: "Carrier -> " + cleanCar,
+          actionNote: `${cleanCar} | ${nextTrk}`,
           outcome: "CARRIER_UPDATED",
         }),
       });
       if (!res.ok) throw new Error("Carrier update error");
-      setSuccessMsg(cleanCar);
+      setSuccessMsg(`${cleanCar} — ${nextTrk}`);
       await loadOrders();
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Error");
@@ -1372,10 +1404,13 @@ export default function SmartRadarPage() {
     try {
       const note = (noteText[order.id] || "").trim();
       const ch = noteChannel[order.id] || "PHONE";
-      const trk = (trackingDraft[order.id] ?? order.trackingCode ?? "").trim();
       const car = cleanCarrierLabel(
         carrierDraft[order.id] ?? order.carrierName ?? "Yalidine"
       );
+      const rawTrk = (trackingDraft[order.id] ?? order.trackingCode ?? "").trim();
+      const trk = buildCarrierTrackingCode(car, rawTrk);
+      setTrackingDraft((p) => ({ ...p, [order.id]: trk }));
+
       const res = await fetch("/api/orders", {
         method: "PATCH",
         headers: {
@@ -1398,7 +1433,7 @@ export default function SmartRadarPage() {
       });
       if (!res.ok) throw new Error("Save error");
       setNoteText((p) => ({ ...p, [order.id]: "" }));
-      setSuccessMsg(car);
+      setSuccessMsg(`${car} — ${trk}`);
       await loadOrders();
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "Error");
@@ -2748,12 +2783,22 @@ export default function SmartRadarPage() {
                               <input
                                 placeholder={t.customCar}
                                 value={carrierDraft[order.id] ?? order.carrierName ?? ""}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nextCarVal = e.target.value;
                                   setCarrierDraft((p) => ({
                                     ...p,
-                                    [order.id]: e.target.value,
-                                  }))
-                                }
+                                    [order.id]: nextCarVal,
+                                  }));
+                                  if (nextCarVal.trim()) {
+                                    setTrackingDraft((p) => ({
+                                      ...p,
+                                      [order.id]: buildCarrierTrackingCode(
+                                        nextCarVal,
+                                        p[order.id] ?? order.trackingCode
+                                      ),
+                                    }));
+                                  }
+                                }}
                                 className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
                               />
                               <input
