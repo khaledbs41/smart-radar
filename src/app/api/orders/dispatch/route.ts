@@ -156,12 +156,26 @@ export async function POST(req: NextRequest) {
       typeof config?.apiSecret === "string" ? config.apiSecret.trim() : "";
     const hubIdVal = typeof config?.hubId === "string" ? config.hubId.trim() : "";
 
+    const bodyKeyVal =
+      typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+    const bodySecretVal =
+      typeof body.apiSecret === "string" ? body.apiSecret.trim() : "";
+    const bodyHubVal = typeof body.hubId === "string" ? body.hubId.trim() : "";
+
+    const isTestValue = (v: string) =>
+      v.toLowerCase() === "test" || v.toLowerCase().includes("test");
+
     const isMockDispatch =
       process.env.MOCK_DISPATCH === "true" ||
-      apiKeyVal === "test" ||
-      apiSecretVal === "test" ||
-      hubIdVal === "test" ||
-      storeSecret === "test";
+      body.mock === true ||
+      isTestValue(apiKeyVal) ||
+      isTestValue(apiSecretVal) ||
+      isTestValue(hubIdVal) ||
+      isTestValue(bodyKeyVal) ||
+      isTestValue(bodySecretVal) ||
+      isTestValue(bodyHubVal) ||
+      isTestValue(storeSecret) ||
+      !config;
 
     const currentStatusStr = String(order.status || "PENDING_CONFIRMATION");
     const nextStatusValue =
