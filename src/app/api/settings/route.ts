@@ -16,56 +16,82 @@ function isValidSecret(secret: string): boolean {
   return typeof secret === "string" && secret.trim().length >= 6;
 }
 
-function parseExtraSettings(rawJson: unknown): Record<string, unknown> {
-  if (typeof rawJson !== "string" || !rawJson.trim()) {
-    return {};
+function parseJsonObject(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
   }
-  try {
-    const parsed = JSON.parse(rawJson);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
     }
-    return {};
-  } catch {
-    return {};
   }
+  return {};
 }
 
-function extractBlacklist(extra: Record<string, unknown>): unknown[] {
+function extractBlacklist(
+  recBlacklist: unknown,
+  extra: Record<string, unknown>
+): string[] {
+  if (Array.isArray(recBlacklist)) {
+    return recBlacklist.map((item) => String(item));
+  }
   if (Array.isArray(extra.blacklist)) {
-    return extra.blacklist;
+    return extra.blacklist.map((item) => String(item));
   }
   if (Array.isArray(extra.blockedPhones)) {
-    return extra.blockedPhones;
+    return extra.blockedPhones.map((item) => String(item));
   }
   return [];
 }
 
 function buildSettingsResponse(merchantId: string, rec: Record<string, unknown>) {
-  const extra = parseExtraSettings(rec.settingsJson);
+  const extra = parseJsonObject(rec.carrierConfigs);
+  const nestedSettings = parseJsonObject(extra.settingsJson);
+  const merged = { ...nestedSettings, ...extra };
+
   const returnShipFeeDzd =
-    typeof extra.returnShipFeeDzd === "number"
-      ? extra.returnShipFeeDzd
-      : Number(extra.returnShipFeeDzd ?? 0) || 0;
+    typeof rec.returnShipFeeDzd === "number"
+      ? rec.returnShipFeeDzd
+      : Number(rec.returnShipFeeDzd ?? merged.returnShipFeeDzd ?? 0) || 0;
+
+  const blacklist = extractBlacklist(rec.blacklist, merged);
+  const carrierConfigsList = Array.isArray(merged.carrierConfigsList)
+    ? merged.carrierConfigsList
+    : Array.isArray(merged.carrierConfigs)
+      ? merged.carrierConfigs
+      : [];
+
+  const settingsObj = {
+    storeName: String(rec.storeName ?? ""),
+    phone: String(rec.phone ?? ""),
+    email: String(rec.email ?? ""),
+    planName: String(merged.planName ?? "STARTER"),
+    whatsappEnabled: Boolean(merged.whatsappEnabled ?? false),
+    whatsappPhoneId: String(merged.whatsappPhoneId ?? ""),
+    whatsappAccessToken: String(merged.whatsappAccessToken ?? ""),
+    whatsappTemplate: String(merged.whatsappTemplate ?? ""),
+    returnShipFeeDzd,
+    carrierConfigs: carrierConfigsList,
+    blacklist,
+    settingsJson:
+      typeof merged.settingsJson === "string"
+        ? merged.settingsJson
+        : JSON.stringify({
+            returnShipFeeDzd,
+            carrierConfigs: carrierConfigsList,
+            blacklist,
+          }),
+  };
 
   return {
     merchantId,
-    settings: {
-      storeName: String(rec.storeName ?? ""),
-      phone: String(rec.phone ?? ""),
-      email: String(rec.email ?? ""),
-      planName: String(rec.planName ?? "STARTER"),
-      whatsappEnabled: Boolean(rec.whatsappEnabled ?? false),
-      whatsappPhoneId: String(rec.whatsappPhoneId ?? ""),
-      whatsappAccessToken: String(rec.whatsappAccessToken ?? ""),
-      whatsappTemplate: String(rec.whatsappTemplate ?? ""),
-      returnShipFeeDzd,
-      carrierConfigs: Array.isArray(extra.carrierConfigs)
-        ? extra.carrierConfigs
-        : [],
-      blacklist: extractBlacklist(extra),
-      settingsJson: String(rec.settingsJson ?? ""),
-    },
+    settings: settingsObj,
   };
 }
 
@@ -80,7 +106,9 @@ export async function GET(req: NextRequest) {
     }
 
     const merchant = await prisma.merchant.findFirst({
-      where: { id: storeSecret },
+      where: {
+        OR: [{ id: storeSecret }, { storeSecret }],
+      },
     });
 
     if (!merchant) {
@@ -115,7 +143,9 @@ async function saveSettings(req: NextRequest) {
     }
 
     const existing = await prisma.merchant.findFirst({
-      where: { id: storeSecret },
+      where: {
+        OR: [{ id: storeSecret }, { storeSecret }],
+      },
     });
 
     const cur = (existing ?? {}) as unknown as Record<string, unknown>;
@@ -132,76 +162,89 @@ async function saveSettings(req: NextRequest) {
               `${storeSecret.replace(/[^a-zA-Z0-9_-]/g, "_")}@smartradar.dz`
           );
 
-    const payload: Record<string, unknown> = {
-      storeName,
-      email,
-    };
+    const currentConfigs = parseJsonObject(cur.carrierConfigs);
+    const nextConfigs: Record<string, unknown> = { ...currentConfigs };
 
-    if (typeof body.phone === "string") {
-      payload.phone = body.phone.trim() || null;
-    }
     if (typeof body.planName === "string" && body.planName.trim()) {
-      payload.planName = body.planName.trim();
+      nextConfigs.planName = body.planName.trim();
+    } else if (!nextConfigs.planName) {
+      nextConfigs.planName = "STARTER";
     }
+
     if (typeof body.whatsappEnabled === "boolean") {
-      payload.whatsappEnabled = body.whatsappEnabled;
+      nextConfigs.whatsappEnabled = body.whatsappEnabled;
     }
     if (typeof body.whatsappPhoneId === "string") {
-      payload.whatsappPhoneId = body.whatsappPhoneId.trim() || null;
+      nextConfigs.whatsappPhoneId = body.whatsappPhoneId.trim();
     }
     if (typeof body.whatsappAccessToken === "string") {
-      payload.whatsappAccessToken = body.whatsappAccessToken.trim() || null;
+      nextConfigs.whatsappAccessToken = body.whatsappAccessToken.trim();
     }
     if (typeof body.whatsappTemplate === "string") {
-      payload.whatsappTemplate = body.whatsappTemplate.trim() || null;
+      nextConfigs.whatsappTemplate = body.whatsappTemplate.trim();
     }
 
-    const currentExtra = parseExtraSettings(cur.settingsJson);
-    const nextExtra: Record<string, unknown> = { ...currentExtra };
-    let shouldUpdateSettingsJson = false;
+    let returnShipFeeDzd =
+      typeof cur.returnShipFeeDzd === "number"
+        ? cur.returnShipFeeDzd
+        : Number(cur.returnShipFeeDzd ?? nextConfigs.returnShipFeeDzd ?? 0) || 0;
 
     if (body.returnShipFeeDzd !== undefined) {
       const fee = Number(body.returnShipFeeDzd);
       if (!Number.isNaN(fee)) {
-        nextExtra.returnShipFeeDzd = Math.max(0, Math.trunc(fee));
-        shouldUpdateSettingsJson = true;
+        returnShipFeeDzd = Math.max(0, Math.trunc(fee));
       }
     }
-    if (Array.isArray(body.carrierConfigs)) {
-      nextExtra.carrierConfigs = body.carrierConfigs;
-      shouldUpdateSettingsJson = true;
-    }
+
+    let blacklist = extractBlacklist(cur.blacklist, nextConfigs);
     if (Array.isArray(body.blacklist)) {
-      nextExtra.blacklist = body.blacklist;
-      shouldUpdateSettingsJson = true;
+      blacklist = body.blacklist.map((item) => String(item));
+    }
+
+    if (Array.isArray(body.carrierConfigs)) {
+      nextConfigs.carrierConfigsList = body.carrierConfigs;
     }
 
     if (typeof body.settingsJson === "string" && body.settingsJson.trim()) {
-      const parsedBodyJson = parseExtraSettings(body.settingsJson);
-      const mergedExtra: Record<string, unknown> = {
-        ...nextExtra,
-        ...parsedBodyJson,
-      };
-      if (Array.isArray(body.blacklist)) {
-        mergedExtra.blacklist = body.blacklist;
+      const parsedBodyJson = parseJsonObject(body.settingsJson);
+      Object.assign(nextConfigs, parsedBodyJson);
+      if (parsedBodyJson.returnShipFeeDzd !== undefined) {
+        const parsedFee = Number(parsedBodyJson.returnShipFeeDzd);
+        if (!Number.isNaN(parsedFee)) {
+          returnShipFeeDzd = Math.max(0, Math.trunc(parsedFee));
+        }
       }
-      payload.settingsJson = JSON.stringify(mergedExtra);
-    } else if (typeof body.settingsJson === "string") {
-      payload.settingsJson = null;
-    } else if (shouldUpdateSettingsJson) {
-      payload.settingsJson = JSON.stringify(nextExtra);
+      if (Array.isArray(parsedBodyJson.blacklist) && !Array.isArray(body.blacklist)) {
+        blacklist = parsedBodyJson.blacklist.map((item) => String(item));
+      }
+      nextConfigs.settingsJson = body.settingsJson.trim();
+    }
+
+    nextConfigs.returnShipFeeDzd = returnShipFeeDzd;
+    nextConfigs.blacklist = blacklist;
+
+    const dataPayload: Record<string, unknown> = {
+      storeName,
+      email,
+      returnShipFeeDzd,
+      blacklist,
+      carrierConfigs: nextConfigs,
+    };
+
+    if (typeof body.phone === "string") {
+      dataPayload.phone = body.phone.trim() || null;
     }
 
     const saved = existing
       ? await prisma.merchant.update({
           where: { id: existing.id },
-          data: payload as never,
+          data: dataPayload as never,
         })
       : await prisma.merchant.create({
           data: {
             id: storeSecret,
-            planName: "STARTER",
-            ...payload,
+            storeSecret,
+            ...dataPayload,
           } as never,
         });
 
