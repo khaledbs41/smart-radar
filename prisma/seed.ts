@@ -1,8 +1,9 @@
-﻿import { OrderStatus, RiskLevel } from "@prisma/client";
-import { prisma } from "../src/lib/prisma";
+﻿import { prisma } from "../src/lib/prisma";
 
 async function main() {
-  const merchant = await prisma.merchant.upsert({
+  const db = prisma as any;
+
+  const merchant = await db.merchant.upsert({
     where: { email: "demo@smartradar.dz" },
     update: {},
     create: {
@@ -10,11 +11,10 @@ async function main() {
       storeName: "Smart Radar Store",
       phone: "0550123456",
       email: "demo@smartradar.dz",
-      planName: "PRO",
     },
   });
 
-  const ordersData = [
+  const ordersData: any[] = [
     {
       id: "ord-dz-1001",
       merchantId: merchant.id,
@@ -27,9 +27,9 @@ async function main() {
       productSummary: "Wireless Earbuds + Smart Watch",
       unitPriceDzd: 6800,
       totalAmountDzd: 6800,
-      status: OrderStatus.PENDING_CONFIRMATION,
+      status: "PENDING_CONFIRMATION",
       riskScore: 20,
-      riskLevel: RiskLevel.LOW,
+      riskLevel: "LOW",
       trackingCode: "ZR-41001",
       carrierName: "ZR Express",
       confirmationNotes: "Initial contact pending",
@@ -47,9 +47,9 @@ async function main() {
       productSummary: "Skincare Set",
       unitPriceDzd: 9500,
       totalAmountDzd: 9500,
-      status: OrderStatus.CONFIRMED,
+      status: "CONFIRMED",
       riskScore: 45,
-      riskLevel: RiskLevel.MEDIUM,
+      riskLevel: "MEDIUM",
       trackingCode: "YL-16042",
       carrierName: "Yalidine",
       confirmationNotes: "Confirmed for stop desk",
@@ -68,9 +68,9 @@ async function main() {
       productSummary: "Sports Backpack",
       unitPriceDzd: 12400,
       totalAmountDzd: 12400,
-      status: OrderStatus.SHIPPED,
+      status: "SHIPPED",
       riskScore: 78,
-      riskLevel: RiskLevel.HIGH,
+      riskLevel: "HIGH",
       trackingCode: "ND-23019",
       carrierName: "Noest",
       confirmationNotes: "High value order under follow-up",
@@ -80,14 +80,14 @@ async function main() {
   ];
 
   for (const order of ordersData) {
-    await prisma.order.upsert({
+    await db.order.upsert({
       where: { id: order.id },
       update: order,
       create: order,
     });
   }
 
-  await prisma.recoveryLog.upsert({
+  await db.recoveryLog.upsert({
     where: { id: "rec-log-1003" },
     update: {},
     create: {
