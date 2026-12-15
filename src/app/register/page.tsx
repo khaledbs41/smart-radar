@@ -1,166 +1,121 @@
-"use client";
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import {
+  generateStoreSecret,
+  hashSecretValue,
+  normalizeIdentifier,
+} from "@/lib/auth-helpers";
 
-import React, { useState } from "react";
-
-export default function RegisterAndSubscriptionPage() {
-  const [storeName, setStoreName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
-  const [storeSecret, setStoreSecret] = useState("");
-  const [planCode, setPlanCode] = useState("PRO");
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
-
-  async function handleRegister(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setMessage("");
-    setErrorMsg("");
-
+function parseJsonObj(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === "string" && raw.trim()) {
     try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storeName, email, phone, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || "فشل إنشاء الحساب");
-      } else {
-        if (data.storeSecret || data.merchant?.storeSecret) {
-          setStoreSecret(data.storeSecret || data.merchant.storeSecret);
-        }
-        setMessage("تم إنشاء الحساب بنجاح.");
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "حدث خطأ أثناء التسجيل");
-    } finally {
-      setLoading(false);
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
     }
   }
+  return {};
+}
 
-  async function handleActivateSubscription(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setMessage("");
-    setErrorMsg("");
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const storeName = String(body.storeName ?? "").trim();
+    const identifierRaw = String(
+      body.identifier ?? body.email ?? body.phone ?? ""
+    ).trim();
+    const password = String(body.password ?? "");
 
-    try {
-      const res = await fetch("/api/subscription/activate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(storeSecret ? { "x-store-secret": storeSecret } : {}),
+    if (!identifierRaw || password.length < 6) {
+      return NextResponse.json(
+        {
+          error:
+            "أدخل البريد الإلكتروني أو رقم الهاتف وكلمة مرور لا تقل عن 6 أحرف",
         },
-        body: JSON.stringify({
-          storeSecret,
-          email,
-          plan: planCode,
-          planName: planCode,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || "فشل تفعيل الاشتراك");
-      } else {
-        setMessage("تم تفعيل الاشتراك بنجاح.");
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "حدث خطأ أثناء تفعيل الاشتراك");
-    } finally {
-      setLoading(false);
+        { status: 400 }
+      );
     }
+
+    const isEmail = identifierRaw.includes("@");
+    const normId = normalizeIdentifier(identifierRaw);
+
+    const existing = await prisma.merchant.findFirst({
+      where: isEmail ? { email: normId } : { phone: normId },
+    });
+
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: "هذا الحساب مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة",
+        },
+        { status: 409 }
+      );
+    }
+
+    const storeSecret = generateStoreSecret();
+    const resolvedStoreName =
+      storeName || (isEmail ? normId.split("@")[0] : `متجر ${normId}`);
+    const resolvedEmail = isEmail
+      ? normId
+      : `${normId || "merchant"}@smart-radar.local`;
+    const resolvedPhone = !isEmail ? normId : null;
+    const passwordHash = hashSecretValue(password);
+
+    const trialEndsAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    const merchant = await prisma.merchant.create({
+      data: {
+        storeSecret,
+        storeName: resolvedStoreName,
+        email: resolvedEmail,
+        phone: resolvedPhone,
+        passwordHash,
+        subscriptionStatus: "ACTIVE",
+        carrierConfigs: {
+          planName: "PRO_TRIAL_7D",
+          trialDays: 7,
+          trialEndsAt,
+          carriers: [],
+        },
+      } as never,
+    });
+
+    const cfg = parseJsonObj(merchant.carrierConfigs);
+
+    return NextResponse.json(
+      {
+        ok: true,
+        merchant: {
+          id: merchant.id,
+          storeSecret: merchant.storeSecret,
+          storeName: merchant.storeName || resolvedStoreName,
+          email: isEmail ? normId : null,
+          phone: merchant.phone,
+          subscriptionStatus: merchant.subscriptionStatus,
+          planName: String(cfg.planName ?? "PRO_TRIAL_7D"),
+          trialEndsAt,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "تعذر إنشاء الحساب حالياً، حاول مرة أخرى",
+      },
+      { status: 500 }
+    );
   }
-
-  return (
-    <main className="mx-auto max-w-3xl space-y-8 p-6" dir="rtl">
-      <section className="space-y-4 rounded-xl border p-6">
-        <h1 className="text-2xl font-bold">تسجيل حساب متجر جديد</h1>
-        <form onSubmit={handleRegister} className="space-y-4">
-          <input
-            type="text"
-            placeholder="اسم المتجر"
-            value={storeName}
-            onChange={(e) => setStoreName(e.target.value)}
-            className="w-full rounded border p-2.5"
-            required
-          />
-          <input
-            type="email"
-            placeholder="البريد الإلكتروني"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded border p-2.5"
-            required
-          />
-          <input
-            type="text"
-            placeholder="رقم الهاتف"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="w-full rounded border p-2.5"
-          />
-          <input
-            type="password"
-            placeholder="كلمة المرور"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded border p-2.5"
-            required
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded bg-blue-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
-          >
-            {loading ? "جاري التنفيذ..." : "إنشاء الحساب"}
-          </button>
-        </form>
-      </section>
-
-      <section className="space-y-4 rounded-xl border p-6">
-        <h2 className="text-xl font-bold">تفعيل الاشتراك</h2>
-        <form onSubmit={handleActivateSubscription} className="space-y-4">
-          <input
-            type="text"
-            placeholder="مفتاح المتجر (Store Secret)"
-            value={storeSecret}
-            onChange={(e) => setStoreSecret(e.target.value)}
-            className="w-full rounded border p-2.5"
-            required
-          />
-          <select
-            value={planCode}
-            onChange={(e) => setPlanCode(e.target.value)}
-            className="w-full rounded border p-2.5"
-          >
-            <option value="STARTER">STARTER</option>
-            <option value="PRO">PRO</option>
-            <option value="BUSINESS">BUSINESS</option>
-          </select>
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded bg-emerald-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
-          >
-            {loading ? "جاري التفعيل..." : "تفعيل الاشتراك"}
-          </button>
-        </form>
-      </section>
-
-      {message ? (
-        <div className="rounded border border-emerald-500 bg-emerald-50 p-3 text-emerald-800">
-          {message}
-        </div>
-      ) : null}
-
-      {errorMsg ? (
-        <div className="rounded border border-red-500 bg-red-50 p-3 text-red-800">
-          {errorMsg}
-        </div>
-      ) : null}
-    </main>
-  );
 }

@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-type MerchantRow = Record<string, unknown>;
-
-function parseSettings(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== "string" || !raw.trim()) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
+function parseJsonObj(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
   }
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }
 
 export async function POST(req: NextRequest) {
@@ -22,9 +26,13 @@ export async function POST(req: NextRequest) {
       body.storeSecret ?? req.headers.get("x-store-secret") ?? ""
     ).trim();
     const activationCode = String(body.activationCode ?? "").trim();
+    const planName = String(body.planName ?? body.plan ?? "PRO").trim() || "PRO";
 
     if (!storeSecret) {
-      return NextResponse.json({ error: "storeSecret مطلوب" }, { status: 400 });
+      return NextResponse.json(
+        { error: "مفتاح المتجر مطلوب لتفعيل الاشتراك" },
+        { status: 400 }
+      );
     }
 
     const expectedActivationCode = (
@@ -37,62 +45,57 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const merchants = (await prisma.merchant.findMany()) as unknown as MerchantRow[];
-    const merchant = merchants.find((m) => {
-      const s = parseSettings(m.settingsJson ?? m.settings_json);
-      return (
-        String(m.id ?? "") === storeSecret ||
-        String(m.storeSecret ?? "") === storeSecret ||
-        String(s.storeSecret ?? "") === storeSecret
-      );
+    const merchant = await prisma.merchant.findFirst({
+      where: {
+        OR: [{ storeSecret }, { id: storeSecret }],
+      },
     });
 
-    if (!merchant || typeof merchant.id !== "string") {
-      return NextResponse.json({ error: "المتجر غير موجود" }, { status: 404 });
+    if (!merchant) {
+      return NextResponse.json(
+        { error: "المتجر غير موجود" },
+        { status: 404 }
+      );
     }
 
-    const currentSettings = parseSettings(
-      merchant.settingsJson ?? merchant.settings_json
-    );
-    const nextSettings = {
-      ...currentSettings,
-      storeSecret:
-        typeof currentSettings.storeSecret === "string" && currentSettings.storeSecret
-          ? currentSettings.storeSecret
-          : storeSecret,
-      subscriptionStatus: "ACTIVE",
+    const currentCfg = parseJsonObj(merchant.carrierConfigs);
+    const nextCfg = {
+      ...currentCfg,
+      planName,
+      activatedAt: new Date().toISOString(),
     };
 
-    await prisma.merchant.update({
+    const updated = await prisma.merchant.update({
       where: { id: merchant.id },
       data: {
-        settingsJson: JSON.stringify(nextSettings),
+        subscriptionStatus: "ACTIVE",
+        carrierConfigs: nextCfg as never,
       } as never,
     });
 
-    const rawEmail = typeof merchant.email === "string" ? merchant.email : null;
+    const rawEmail = updated.email;
     const cleanEmail =
       rawEmail && !rawEmail.endsWith("@smart-radar.local") ? rawEmail : null;
 
     return NextResponse.json({
       ok: true,
       merchant: {
-        id: merchant.id,
-        storeSecret: String(nextSettings.storeSecret),
-        storeName:
-          typeof merchant.storeName === "string" && merchant.storeName
-            ? merchant.storeName
-            : "متجري",
+        id: updated.id,
+        storeSecret: updated.storeSecret,
+        storeName: updated.storeName || "متجري",
         email: cleanEmail,
-        phone: typeof merchant.phone === "string" ? merchant.phone : null,
-        subscriptionStatus: "ACTIVE",
+        phone: updated.phone,
+        subscriptionStatus: updated.subscriptionStatus,
+        planName,
       },
     });
   } catch (err) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error ? err.message : "Subscription activation error",
+          err instanceof Error
+            ? err.message
+            : "تعذر تفعيل الاشتراك حالياً، حاول مرة أخرى",
       },
       { status: 500 }
     );

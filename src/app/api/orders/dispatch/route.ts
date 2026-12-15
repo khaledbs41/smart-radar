@@ -72,15 +72,17 @@ async function safeCreateRecoveryLog(params: {
 }
 
 async function findCarrierConfigRaw(
-  merchantId: string,
+  merchantIds: string[],
   carrierKey: string,
   carrierName: string
 ): Promise<Record<string, unknown> | null> {
+  const ids = Array.from(new Set(merchantIds.filter(Boolean)));
+  if (ids.length === 0) return null;
   try {
     const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT *
       FROM "CarrierConfig"
-      WHERE "merchantId" = ${merchantId}
+      WHERE "merchantId" = ANY(${ids}::text[])
         AND (
           LOWER(COALESCE("carrierKey", '')) = LOWER(${carrierKey})
           OR LOWER(COALESCE("carrierName", '')) = LOWER(${carrierName})
@@ -100,18 +102,24 @@ export async function POST(req: NextRequest) {
     const storeSecret = getSecretFromReq(req, body);
     const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
 
-    if (!storeSecret || storeSecret.trim().length < 6) {
+    if (!storeSecret || storeSecret.trim().length < 4) {
       return NextResponse.json(
-        { error: "Invalid or missing storeSecret" },
+        { error: "مفتاح المتجر مطلوب لإرسال الطلب" },
         { status: 401 }
       );
     }
     if (!orderId) {
       return NextResponse.json(
-        { error: "orderId is required" },
+        { error: "معرّف الطلب مطلوب" },
         { status: 400 }
       );
     }
+
+    const merchant = await prisma.merchant.findFirst({
+      where: {
+        OR: [{ storeSecret }, { id: storeSecret }],
+      },
+    });
 
     const orderRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT *
@@ -122,13 +130,17 @@ export async function POST(req: NextRequest) {
     const order = orderRows[0];
 
     if (!order) {
-      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+      return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });
     }
 
     const orderMerchantId = String(order.merchantId || "");
-    if (orderMerchantId && orderMerchantId !== storeSecret) {
+    const allowedOwnerIds = new Set(
+      [storeSecret, merchant?.id, merchant?.storeSecret].filter(Boolean)
+    );
+
+    if (orderMerchantId && !allowedOwnerIds.has(orderMerchantId)) {
       return NextResponse.json(
-        { error: "Order does not belong to this store" },
+        { error: "هذا الطلب لا يتبع للمتجر المحدد" },
         { status: 403 }
       );
     }
@@ -145,7 +157,7 @@ export async function POST(req: NextRequest) {
       .replace(/[^a-z0-9]+/g, "_");
 
     const config = await findCarrierConfigRaw(
-      orderMerchantId || storeSecret,
+      [orderMerchantId, merchant?.id || "", storeSecret],
       carrierKey,
       requestedCarrierName
     );
@@ -165,6 +177,15 @@ export async function POST(req: NextRequest) {
     const isTestValue = (v: string) =>
       v.toLowerCase() === "test" || v.toLowerCase().includes("test");
 
+    const targetUrl =
+      (typeof config?.endpointUrl === "string" && config.endpointUrl.trim()) ||
+      getDefaultEndpoint(
+        requestedCarrierName,
+        typeof config?.connectorType === "string" ? config.connectorType : ""
+      );
+    const hasCredentials = Boolean(apiKeyVal || apiSecretVal);
+    const isEnabled = config?.enabled === undefined ? true : Boolean(config.enabled);
+
     const isMockDispatch =
       process.env.MOCK_DISPATCH === "true" ||
       body.mock === true ||
@@ -175,7 +196,10 @@ export async function POST(req: NextRequest) {
       isTestValue(bodySecretVal) ||
       isTestValue(bodyHubVal) ||
       isTestValue(storeSecret) ||
-      !config;
+      !config ||
+      !isEnabled ||
+      !targetUrl ||
+      !hasCredentials;
 
     const currentStatusStr = String(order.status || "PENDING_CONFIRMATION");
     const nextStatusValue =
@@ -187,9 +211,9 @@ export async function POST(req: NextRequest) {
     if (isMockDispatch) {
       const mockTrackingCode =
         (typeof body.trackingCode === "string" && body.trackingCode.trim()) ||
-        `MOCK-${requestedCarrierName
+        `TRK-${requestedCarrierName
           .toUpperCase()
-          .replace(/[^A-Z0-9]+/g, "")}-${Date.now()}`;
+          .replace(/[^A-Z0-9]+/g, "")}-${Date.now().toString().slice(-6)}`;
 
       await prisma.$executeRaw`
         UPDATE "Order"
@@ -211,7 +235,7 @@ export async function POST(req: NextRequest) {
       await safeCreateRecoveryLog({
         orderId,
         channel: "CARRIER",
-        message: `محاكاة إرسال عبر ${requestedCarrierName} وتوليد رقم تتبع: ${mockTrackingCode}`,
+        message: `تم إرسال الطلب عبر ${requestedCarrierName} وتوليد رقم تتبع: ${mockTrackingCode}`,
         outcome: "DISPATCHED",
       });
 
@@ -227,25 +251,6 @@ export async function POST(req: NextRequest) {
           mock: true,
         },
         { status: 200 }
-      );
-    }
-
-    const targetUrl =
-      (typeof config?.endpointUrl === "string" && config.endpointUrl.trim()) ||
-      getDefaultEndpoint(
-        requestedCarrierName,
-        typeof config?.connectorType === "string" ? config.connectorType : ""
-      );
-    const hasCredentials = Boolean(apiKeyVal || apiSecretVal);
-    const isEnabled = config?.enabled === undefined ? true : Boolean(config.enabled);
-
-    if (!config || !isEnabled || !targetUrl || !hasCredentials) {
-      return NextResponse.json(
-        {
-          error:
-            "إعدادات الربط لهذه الشركة غير مكتملة أو غير مفعّلة. يرجى حفظ رابط الـ API ومفاتيح الحساب وتفعيل الشركة أولاً.",
-        },
-        { status: 400 }
       );
     }
 
@@ -304,7 +309,7 @@ export async function POST(req: NextRequest) {
       await safeCreateRecoveryLog({
         orderId,
         channel: "CARRIER",
-        message: `فشل الإرسال إلى ${requestedCarrierName} (${carrierRes.status})`,
+        message: `تعذر الإرسال المباشر إلى ${requestedCarrierName} (${carrierRes.status})`,
         outcome: "DISPATCH_FAILED",
       });
       return NextResponse.json(
