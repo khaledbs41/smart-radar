@@ -12,12 +12,17 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const storeName = String(body.storeName ?? "").trim();
-    const identifierRaw = String(body.identifier ?? body.email ?? body.phone ?? "").trim();
+    const identifierRaw = String(
+      body.identifier ?? body.email ?? body.phone ?? ""
+    ).trim();
     const password = String(body.password ?? "");
 
     if (!identifierRaw || password.length < 6) {
       return NextResponse.json(
-        { error: "أدخل البريد الإلكتروني أو رقم الهاتف وكلمة سر لا تقل عن 6 أحرف" },
+        {
+          error:
+            "أدخل البريد الإلكتروني أو رقم الهاتف وكلمة سر لا تقل عن 6 أحرف",
+        },
         { status: 400 }
       );
     }
@@ -31,7 +36,9 @@ export async function POST(req: NextRequest) {
 
     if (existing) {
       return NextResponse.json(
-        { error: "هذا الحساب مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة" },
+        {
+          error: "هذا الحساب مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة",
+        },
         { status: 409 }
       );
     }
@@ -39,22 +46,30 @@ export async function POST(req: NextRequest) {
     const storeSecret = generateStoreSecret();
     const resolvedStoreName =
       storeName || (isEmail ? normId.split("@")[0] : `متجر ${normId}`);
-    const resolvedEmail = isEmail ? normId : `${normId || "merchant"}@smart-radar.local`;
+    const resolvedEmail = isEmail
+      ? normId
+      : `${normId || "merchant"}@smart-radar.local`;
     const resolvedPhone = !isEmail ? normId : null;
     const passwordHash = hashSecretValue(password);
+    const trialEndsAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    const carrierConfigsPayload = {
+      passwordHash,
+      planName: "PRO_TRIAL_7D",
+      trialEndsAt,
+      carriers: [],
+    };
 
     const merchant = (await prisma.merchant.create({
       data: {
+        storeSecret,
         storeName: resolvedStoreName,
         email: resolvedEmail,
         phone: resolvedPhone,
-        planName: "STARTER",
-        settingsJson: JSON.stringify({
-          storeSecret,
-          passwordHash,
-          subscriptionStatus: "PENDING",
-          carrierConfigs: [],
-        }),
+        subscriptionStatus: "TRIAL",
+        carrierConfigs: carrierConfigsPayload as never,
       } as never,
     })) as unknown as MerchantRow;
 
@@ -69,14 +84,21 @@ export async function POST(req: NextRequest) {
           storeName: String(merchant.storeName ?? resolvedStoreName),
           email: isEmail ? normId : null,
           phone: resolvedPhone,
-          subscriptionStatus: "PENDING",
+          subscriptionStatus: String(merchant.subscriptionStatus ?? "TRIAL"),
+          planName: "PRO_TRIAL_7D",
+          trialEndsAt,
         },
       },
       { status: 201 }
     );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Register error" },
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "تعذر إنشاء الحساب حالياً، حاول مرة أخرى",
+      },
       { status: 500 }
     );
   }
