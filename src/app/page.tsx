@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  saveStoreSession,
+  loadStoreSession,
+  buildStoreHeaders,
+} from "@/lib/store-session";
 import SubscriptionStatusBar from "@/components/SubscriptionStatusBar";
 import React, { FormEvent, useEffect, useRef, useState } from "react";
 import MerchantSettingsPanel, {
@@ -973,7 +978,7 @@ export default function SmartRadarPage({
         const resolved = fromProp || fromSession || fromStorage;
         if (resolved) {
           setWebhookSecret(resolved);
-          localStorage.setItem("smart_radar_store_secret", resolved);
+          saveStoreSession({ storeSecret: resolved });
         }
       }
       const sLang = localStorage.getItem("smart_radar_lang");

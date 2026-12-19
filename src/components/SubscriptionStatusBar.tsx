@@ -1,5 +1,6 @@
 "use client";
 
+import { loadStoreSession, buildStoreHeaders } from "@/lib/store-session";
 import React, { useEffect, useState } from "react";
 
 export type SubscriptionStatusBarProps = {
@@ -55,10 +56,27 @@ export default function SubscriptionStatusBar({
   }, [initialStatus, initialEndsAt, initialPlanId]);
 
   useEffect(() => {
-    if (!storeSecret || (initialStatus && initialEndsAt)) return;
-    let cancelled = false;
+    const session = loadStoreSession();
+    const effectiveSecret = (storeSecret || session.storeSecret || "").trim();
+    const effectiveMerchantId = (session.merchantId || "").trim();
 
-    fetch(`/api/settings?storeSecret=${encodeURIComponent(storeSecret)}`)
+    if (!effectiveSecret && !effectiveMerchantId) return;
+    if (initialStatus && initialEndsAt) return;
+
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (effectiveSecret) params.set("storeSecret", effectiveSecret);
+    if (effectiveMerchantId) params.set("merchantId", effectiveMerchantId);
+
+    const qs = params.toString() ? `?${params.toString()}` : "";
+
+    fetch(`/api/settings${qs}`, {
+      headers: buildStoreHeaders({
+        storeSecret: effectiveSecret,
+        merchantId: effectiveMerchantId,
+      }),
+      cache: "no-store",
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
