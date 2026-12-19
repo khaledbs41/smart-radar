@@ -1,275 +1,169 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-function resolveStoreSecret(
-  req: NextRequest,
-  body?: Record<string, unknown>
-): string {
-  const headerSecret = req.headers.get("x-store-secret")?.trim();
-  const bodySecret =
-    typeof body?.storeSecret === "string" ? body.storeSecret.trim() : "";
-  const querySecret = req.nextUrl.searchParams.get("storeSecret")?.trim() || "";
-  return headerSecret || bodySecret || querySecret || "";
-}
-
-function isValidSecret(secret: string): boolean {
-  return typeof secret === "string" && secret.trim().length >= 6;
-}
-
-function parseJsonObject(raw: unknown): Record<string, unknown> {
-  if (!raw) return {};
-  if (typeof raw === "object" && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
-  }
-  if (typeof raw === "string" && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      return {};
-    }
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
   }
   return {};
 }
 
-function extractBlacklist(
-  recBlacklist: unknown,
-  extra: Record<string, unknown>
-): string[] {
-  if (Array.isArray(recBlacklist)) {
-    return recBlacklist.map((item) => String(item));
-  }
-  if (Array.isArray(extra.blacklist)) {
-    return extra.blacklist.map((item) => String(item));
-  }
-  if (Array.isArray(extra.blockedPhones)) {
-    return extra.blockedPhones.map((item) => String(item));
-  }
-  return [];
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function buildSettingsResponse(merchantId: string, rec: Record<string, unknown>) {
-  const extra = parseJsonObject(rec.carrierConfigs);
-  const nestedSettings = parseJsonObject(extra.settingsJson);
-  const merged = { ...nestedSettings, ...extra };
+function buildSubscriptionPayload(configs: Record<string, unknown>, settings: Record<string, unknown>) {
+  const nestedSub = asRecord(configs.subscription);
 
-  const returnShipFeeDzd =
-    typeof rec.returnShipFeeDzd === "number"
-      ? rec.returnShipFeeDzd
-      : Number(rec.returnShipFeeDzd ?? merged.returnShipFeeDzd ?? 0) || 0;
+  const rawStatus =
+    asString(configs.subscriptionStatus) ??
+    asString(nestedSub.rawStatus) ??
+    asString(nestedSub.status) ??
+    asString(settings.subscriptionStatus) ??
+    "TRIAL";
 
-  const blacklist = extractBlacklist(rec.blacklist, merged);
-  const carrierConfigsList = Array.isArray(merged.carrierConfigsList)
-    ? merged.carrierConfigsList
-    : Array.isArray(merged.carrierConfigs)
-      ? merged.carrierConfigs
-      : [];
+  const endsAt =
+    asString(configs.subscriptionEndsAt) ??
+    asString(nestedSub.subscriptionEndsAt) ??
+    asString(nestedSub.endsAt) ??
+    asString(settings.subscriptionEndsAt) ??
+    null;
 
-  const settingsObj = {
-    storeName: String(rec.storeName ?? ""),
-    phone: String(rec.phone ?? ""),
-    email: String(rec.email ?? ""),
-    planName: String(merged.planName ?? "STARTER"),
-    whatsappEnabled: Boolean(merged.whatsappEnabled ?? false),
-    whatsappPhoneId: String(merged.whatsappPhoneId ?? ""),
-    whatsappAccessToken: String(merged.whatsappAccessToken ?? ""),
-    whatsappTemplate: String(merged.whatsappTemplate ?? ""),
-    returnShipFeeDzd,
-    carrierConfigs: carrierConfigsList,
-    blacklist,
-    settingsJson:
-      typeof merged.settingsJson === "string"
-        ? merged.settingsJson
-        : JSON.stringify({
-            returnShipFeeDzd,
-            carrierConfigs: carrierConfigsList,
-            blacklist,
-          }),
-  };
+  const planId =
+    asString(configs.subscriptionPlanId) ??
+    asString(nestedSub.planId) ??
+    asString(settings.planName) ??
+    asString(configs.planName) ??
+    null;
+
+  const endsMs = endsAt ? Date.parse(endsAt) : Number.NaN;
+  const isExpiredByDate = Number.isFinite(endsMs) && endsMs <= Date.now();
+  const normalizedRaw = rawStatus.toUpperCase();
+
+  let effectiveStatus = normalizedRaw;
+  if (normalizedRaw === "ACTIVE" && isExpiredByDate) {
+    effectiveStatus = "EXPIRED";
+  }
+
+  const remainingDays = Number.isFinite(endsMs)
+    ? Math.max(0, Math.ceil((endsMs - Date.now()) / (1000 * 60 * 60 * 24)))
+    : null;
 
   return {
-    merchantId,
-    settings: settingsObj,
+    status: effectiveStatus,
+    effectiveStatus,
+    rawStatus: normalizedRaw,
+    planId,
+    subscriptionEndsAt: endsAt,
+    remainingDays,
+    accessAllowed: effectiveStatus === "ACTIVE" || effectiveStatus === "TRIAL",
   };
+}
+
+async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>) {
+  const { searchParams } = new URL(req.url);
+  const merchantId =
+    (typeof body?.merchantId === "string" && body.merchantId.trim()) ||
+    searchParams.get("merchantId")?.trim() ||
+    "";
+  const storeSecret =
+    (typeof body?.storeSecret === "string" && body.storeSecret.trim()) ||
+    searchParams.get("storeSecret")?.trim() ||
+    req.headers.get("x-store-secret")?.trim() ||
+    "";
+
+  const select = {
+    id: true,
+    storeName: true,
+    carrierConfigs: true,
+  };
+
+  if (merchantId) {
+    return prisma.merchant.findUnique({ where: { id: merchantId }, select });
+  }
+  if (storeSecret) {
+    const bySecret = await prisma.merchant.findUnique({ where: { storeSecret }, select });
+    if (bySecret) return bySecret;
+    return prisma.merchant.findUnique({ where: { id: storeSecret }, select });
+  }
+  return prisma.merchant.findFirst({ orderBy: { id: "asc" }, select });
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const storeSecret = resolveStoreSecret(req);
-    if (!isValidSecret(storeSecret)) {
-      return NextResponse.json(
-        { error: "Invalid or missing store secret" },
-        { status: 401 }
-      );
-    }
-
-    const merchant = await prisma.merchant.findFirst({
-      where: {
-        OR: [{ id: storeSecret }, { storeSecret }],
-      },
-    });
-
+    const merchant = await resolveMerchant(req);
     if (!merchant) {
-      return NextResponse.json(
-        buildSettingsResponse(storeSecret, { planName: "STARTER" })
-      );
+      return NextResponse.json({ error: "لم يتم العثور على المتجر." }, { status: 404 });
     }
+    const configs = asRecord(merchant.carrierConfigs);
+    const settings = asRecord(configs.storeSettings);
+    const subscription = buildSubscriptionPayload(configs, settings);
 
-    return NextResponse.json(
-      buildSettingsResponse(
-        merchant.id,
-        merchant as unknown as Record<string, unknown>
-      )
-    );
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load settings" },
-      { status: 500 }
-    );
-  }
-}
-
-async function saveSettings(req: NextRequest) {
-  try {
-    const body = (await req.json()) as Record<string, unknown>;
-    const storeSecret = resolveStoreSecret(req, body);
-    if (!isValidSecret(storeSecret)) {
-      return NextResponse.json(
-        { error: "Invalid or missing store secret" },
-        { status: 401 }
-      );
-    }
-
-    const existing = await prisma.merchant.findFirst({
-      where: {
-        OR: [{ id: storeSecret }, { storeSecret }],
-      },
+    return NextResponse.json({
+      merchantId: merchant.id,
+      storeName: merchant.storeName,
+      subscriptionStatus: subscription.effectiveStatus,
+      subscriptionEndsAt: subscription.subscriptionEndsAt,
+      planId: subscription.planId,
+      subscription,
+      settings,
     });
-
-    const cur = (existing ?? {}) as unknown as Record<string, unknown>;
-    const storeName =
-      typeof body.storeName === "string" && body.storeName.trim()
-        ? body.storeName.trim()
-        : String(cur.storeName || "متجر الرادار الذكي");
-
-    const email =
-      typeof body.email === "string" && body.email.trim()
-        ? body.email.trim()
-        : String(
-            cur.email ||
-              `${storeSecret.replace(/[^a-zA-Z0-9_-]/g, "_")}@smartradar.dz`
-          );
-
-    const currentConfigs = parseJsonObject(cur.carrierConfigs);
-    const nextConfigs: Record<string, unknown> = { ...currentConfigs };
-
-    if (typeof body.planName === "string" && body.planName.trim()) {
-      nextConfigs.planName = body.planName.trim();
-    } else if (!nextConfigs.planName) {
-      nextConfigs.planName = "STARTER";
-    }
-
-    if (typeof body.whatsappEnabled === "boolean") {
-      nextConfigs.whatsappEnabled = body.whatsappEnabled;
-    }
-    if (typeof body.whatsappPhoneId === "string") {
-      nextConfigs.whatsappPhoneId = body.whatsappPhoneId.trim();
-    }
-    if (typeof body.whatsappAccessToken === "string") {
-      nextConfigs.whatsappAccessToken = body.whatsappAccessToken.trim();
-    }
-    if (typeof body.whatsappTemplate === "string") {
-      nextConfigs.whatsappTemplate = body.whatsappTemplate.trim();
-    }
-
-    let returnShipFeeDzd =
-      typeof cur.returnShipFeeDzd === "number"
-        ? cur.returnShipFeeDzd
-        : Number(cur.returnShipFeeDzd ?? nextConfigs.returnShipFeeDzd ?? 0) || 0;
-
-    if (body.returnShipFeeDzd !== undefined) {
-      const fee = Number(body.returnShipFeeDzd);
-      if (!Number.isNaN(fee)) {
-        returnShipFeeDzd = Math.max(0, Math.trunc(fee));
-      }
-    }
-
-    let blacklist = extractBlacklist(cur.blacklist, nextConfigs);
-    if (Array.isArray(body.blacklist)) {
-      blacklist = body.blacklist.map((item) => String(item));
-    }
-
-    if (Array.isArray(body.carrierConfigs)) {
-      nextConfigs.carrierConfigsList = body.carrierConfigs;
-    }
-
-    if (typeof body.settingsJson === "string" && body.settingsJson.trim()) {
-      const parsedBodyJson = parseJsonObject(body.settingsJson);
-      Object.assign(nextConfigs, parsedBodyJson);
-      if (parsedBodyJson.returnShipFeeDzd !== undefined) {
-        const parsedFee = Number(parsedBodyJson.returnShipFeeDzd);
-        if (!Number.isNaN(parsedFee)) {
-          returnShipFeeDzd = Math.max(0, Math.trunc(parsedFee));
-        }
-      }
-      if (Array.isArray(parsedBodyJson.blacklist) && !Array.isArray(body.blacklist)) {
-        blacklist = parsedBodyJson.blacklist.map((item) => String(item));
-      }
-      nextConfigs.settingsJson = body.settingsJson.trim();
-    }
-
-    nextConfigs.returnShipFeeDzd = returnShipFeeDzd;
-    nextConfigs.blacklist = blacklist;
-
-    const dataPayload: Record<string, unknown> = {
-      storeName,
-      email,
-      returnShipFeeDzd,
-      blacklist,
-      carrierConfigs: nextConfigs,
-    };
-
-    if (typeof body.phone === "string") {
-      dataPayload.phone = body.phone.trim() || null;
-    }
-
-    const saved = existing
-      ? await prisma.merchant.update({
-          where: { id: existing.id },
-          data: dataPayload as never,
-        })
-      : await prisma.merchant.create({
-          data: {
-            id: storeSecret,
-            storeSecret,
-            ...dataPayload,
-          } as never,
-        });
-
-    return NextResponse.json(
-      buildSettingsResponse(
-        saved.id,
-        saved as unknown as Record<string, unknown>
-      )
-    );
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to save settings" },
-      { status: 500 }
-    );
+    console.error("GET /api/settings error:", err);
+    return NextResponse.json({ error: "تعذر قراءة إعدادات المتجر." }, { status: 500 });
   }
-}
-
-export async function POST(req: NextRequest) {
-  return saveSettings(req);
-}
-
-export async function PUT(req: NextRequest) {
-  return saveSettings(req);
 }
 
 export async function PATCH(req: NextRequest) {
-  return saveSettings(req);
+  try {
+    const rawBody = await req.json().catch(() => null);
+    if (!rawBody || typeof rawBody !== "object") {
+      return NextResponse.json({ error: "صيغة البيانات غير صالحة." }, { status: 400 });
+    }
+
+    const body = rawBody as Record<string, unknown>;
+    const merchant = await resolveMerchant(req, body);
+    if (!merchant) {
+      return NextResponse.json({ error: "لم يتم العثور على المتجر." }, { status: 404 });
+    }
+
+    const { merchantId: _m, storeSecret: _s, ...incoming } = body;
+    const rootConfigs = asRecord(merchant.carrierConfigs);
+    const prevSettings = asRecord(rootConfigs.storeSettings);
+    const nextSettings = { ...prevSettings, ...incoming };
+
+    const updated = await prisma.merchant.update({
+      where: { id: merchant.id },
+      data: {
+        carrierConfigs: {
+          ...rootConfigs,
+          ...incoming,
+          storeSettings: nextSettings,
+        } as object,
+      },
+      select: {
+        id: true,
+        carrierConfigs: true,
+      },
+    });
+
+    const updatedConfigs = asRecord(updated.carrierConfigs);
+    const subscription = buildSubscriptionPayload(updatedConfigs, nextSettings);
+
+    return NextResponse.json({
+      ok: true,
+      merchantId: updated.id,
+      subscriptionStatus: subscription.effectiveStatus,
+      subscriptionEndsAt: subscription.subscriptionEndsAt,
+      planId: subscription.planId,
+      subscription,
+      settings: nextSettings,
+    });
+  } catch (err) {
+    console.error("PATCH /api/settings error:", err);
+    return NextResponse.json(
+      { error: "تعذر حفظ إعدادات المتجر، حاول مرة أخرى." },
+      { status: 500 }
+    );
+  }
 }

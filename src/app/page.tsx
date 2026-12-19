@@ -1,3 +1,4 @@
+import SubscriptionStatusBar from "@/components/SubscriptionStatusBar";
 "use client";
 
 import React, { FormEvent, useEffect, useRef, useState } from "react";
@@ -1966,7 +1967,12 @@ export default function SmartRadarPage({
             </button>
           </div>
         </div>
-
+<SubscriptionStatusBar
+  storeSecret={webhookSecret || initialStoreSecret}
+  onOpenSubscription={() => {
+    window.location.href = "/admin/pricing";
+  }}
+/>
         {showMerchantSettings && (
           <MerchantSettingsPanel
             initialSecret={webhookSecret}
