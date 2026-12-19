@@ -1,6 +1,6 @@
-import SubscriptionStatusBar from "@/components/SubscriptionStatusBar";
 "use client";
 
+import SubscriptionStatusBar from "@/components/SubscriptionStatusBar";
 import React, { FormEvent, useEffect, useRef, useState } from "react";
 import MerchantSettingsPanel, {
   type MerchantSettings,
