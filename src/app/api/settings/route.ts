@@ -12,29 +12,60 @@ function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function buildSubscriptionPayload(configs: Record<string, unknown>, settings: Record<string, unknown>) {
+function pickFirstString(...values: unknown[]): string | null {
+  for (const v of values) {
+    const s = asString(v);
+    if (s) return s;
+  }
+  return null;
+}
+
+function buildSubscriptionPayload(
+  configs: Record<string, unknown>,
+  settings: Record<string, unknown>,
+  dbStatus?: string | null,
+  dbEndsAt?: unknown
+) {
   const nestedSub = asRecord(configs.subscription);
+  const nestedData = asRecord(nestedSub.data);
 
   const rawStatus =
-    asString(configs.subscriptionStatus) ??
-    asString(nestedSub.rawStatus) ??
-    asString(nestedSub.status) ??
-    asString(settings.subscriptionStatus) ??
-    "TRIAL";
+    pickFirstString(
+      dbStatus,
+      configs.subscriptionStatus,
+      nestedSub.effectiveStatus,
+      nestedSub.status,
+      nestedSub.rawStatus,
+      settings.subscriptionStatus
+    ) ?? "TRIAL";
 
-  const endsAt =
-    asString(configs.subscriptionEndsAt) ??
-    asString(nestedSub.subscriptionEndsAt) ??
-    asString(nestedSub.endsAt) ??
-    asString(settings.subscriptionEndsAt) ??
-    null;
+  const endsAt = pickFirstString(
+    dbEndsAt instanceof Date ? dbEndsAt.toISOString() : dbEndsAt,
+    configs.subscriptionEndsAt,
+    configs.endsAt,
+    configs.expiresAt,
+    configs.currentPeriodEnd,
+    configs.subscriptionEnd,
+    nestedSub.subscriptionEndsAt,
+    nestedSub.endsAt,
+    nestedSub.expiresAt,
+    nestedSub.currentPeriodEnd,
+    nestedData.subscriptionEndsAt,
+    nestedData.endsAt,
+    settings.subscriptionEndsAt,
+    settings.endsAt,
+    settings.expiresAt
+  );
 
-  const planId =
-    asString(configs.subscriptionPlanId) ??
-    asString(nestedSub.planId) ??
-    asString(settings.planName) ??
-    asString(configs.planName) ??
-    null;
+  const planId = pickFirstString(
+    configs.subscriptionPlanId,
+    configs.planId,
+    nestedSub.planId,
+    nestedData.planId,
+    settings.planId,
+    settings.planName,
+    configs.planName
+  );
 
   const endsMs = endsAt ? Date.parse(endsAt) : Number.NaN;
   const isExpiredByDate = Number.isFinite(endsMs) && endsMs <= Date.now();
@@ -75,6 +106,7 @@ async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>)
   const select = {
     id: true,
     storeName: true,
+    subscriptionStatus: true,
     carrierConfigs: true,
   };
 
@@ -84,7 +116,11 @@ async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>)
   if (storeSecret) {
     const bySecret = await prisma.merchant.findUnique({ where: { storeSecret }, select });
     if (bySecret) return bySecret;
-    return prisma.merchant.findUnique({ where: { id: storeSecret }, select });
+
+    const byId = await prisma.merchant.findUnique({ where: { id: storeSecret }, select });
+    if (byId) return byId;
+
+    return prisma.merchant.findFirst({ where: { storeName: storeSecret }, select });
   }
   return prisma.merchant.findFirst({ orderBy: { id: "asc" }, select });
 }
@@ -97,7 +133,11 @@ export async function GET(req: NextRequest) {
     }
     const configs = asRecord(merchant.carrierConfigs);
     const settings = asRecord(configs.storeSettings);
-    const subscription = buildSubscriptionPayload(configs, settings);
+    const subscription = buildSubscriptionPayload(
+      configs,
+      settings,
+      merchant.subscriptionStatus
+    );
 
     return NextResponse.json({
       merchantId: merchant.id,
@@ -143,12 +183,17 @@ export async function PATCH(req: NextRequest) {
       },
       select: {
         id: true,
+        subscriptionStatus: true,
         carrierConfigs: true,
       },
     });
 
     const updatedConfigs = asRecord(updated.carrierConfigs);
-    const subscription = buildSubscriptionPayload(updatedConfigs, nextSettings);
+    const subscription = buildSubscriptionPayload(
+      updatedConfigs,
+      nextSettings,
+      updated.subscriptionStatus
+    );
 
     return NextResponse.json({
       ok: true,
