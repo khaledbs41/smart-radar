@@ -31,10 +31,39 @@ function formatDateAr(endsAt?: string | null): string {
 
 function statusBadge(status?: string | null) {
   const s = (status || "TRIAL").toUpperCase();
-  if (s === "ACTIVE") return { label: "نشط", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" };
-  if (s === "PENDING_REVIEW") return { label: "قيد المراجعة", cls: "bg-amber-100 text-amber-800 border-amber-200" };
-  if (s === "EXPIRED") return { label: "منتهي", cls: "bg-red-100 text-red-800 border-red-200" };
+  if (s === "ACTIVE") {
+    return { label: "نشط", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+  }
+  if (s === "PENDING_REVIEW") {
+    return { label: "قيد المراجعة", cls: "bg-amber-100 text-amber-800 border-amber-200" };
+  }
+  if (s === "EXPIRED") {
+    return { label: "منتهي", cls: "bg-red-100 text-red-800 border-red-200" };
+  }
   return { label: "تجريبي", cls: "bg-blue-100 text-blue-800 border-blue-200" };
+}
+
+function pickEndsAt(data: Record<string, unknown>): string | null {
+  const sub =
+    data.subscription && typeof data.subscription === "object"
+      ? (data.subscription as Record<string, unknown>)
+      : {};
+
+  const candidates = [
+    sub.subscriptionEndsAt,
+    sub.trialEndsAt,
+    sub.expiresAt,
+    data.subscriptionEndsAt,
+    data.trialEndsAt,
+    data.expiresAt,
+  ];
+
+  for (const val of candidates) {
+    if (typeof val === "string" && val.trim() && Number.isFinite(Date.parse(val))) {
+      return val.trim();
+    }
+  }
+  return null;
 }
 
 export default function SubscriptionStatusBar({
@@ -56,36 +85,82 @@ export default function SubscriptionStatusBar({
 
   useEffect(() => {
     let cancelled = false;
-    try {
-      const session = loadStoreSession();
-      const effectiveSecret = (storeSecret || session?.storeSecret || "").trim();
-      const effectiveMerchantId = (session?.merchantId || "").trim();
-      if (!effectiveSecret && !effectiveMerchantId) return;
-      if (initialStatus && initialEndsAt) return;
 
-      const params = new URLSearchParams();
-      if (effectiveSecret) params.set("storeSecret", effectiveSecret);
-      if (effectiveMerchantId) params.set("merchantId", effectiveMerchantId);
-      const qs = params.toString() ? `?${params.toString()}` : "";
+    async function loadSubscription() {
+      try {
+        const session = loadStoreSession();
+        const effectiveSecret = (storeSecret || session?.storeSecret || "").trim();
+        const effectiveMerchantId = (session?.merchantId || "").trim();
+        if (!effectiveSecret && !effectiveMerchantId) return;
 
-      fetch(`/api/settings${qs}`, {
-        headers: buildStoreHeaders({
+        const params = new URLSearchParams();
+        if (effectiveSecret) params.set("storeSecret", effectiveSecret);
+        if (effectiveMerchantId) params.set("merchantId", effectiveMerchantId);
+        const qs = params.toString() ? `?${params.toString()}` : "";
+
+        const headers = buildStoreHeaders({
           storeSecret: effectiveSecret,
           merchantId: effectiveMerchantId,
-        }),
-        cache: "no-store",
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled || !data) return;
-          const sub = data.subscription ?? data;
-          if (typeof sub.status === "string") setStatus(sub.status);
-          if (typeof sub.subscriptionEndsAt === "string") setEndsAt(sub.subscriptionEndsAt);
-          if (typeof sub.planId === "string") setPlanId(sub.planId);
-        })
-        .catch(() => {});
-    } catch {}
+        });
 
+        const settingsRes = await fetch(`/api/settings${qs}`, {
+          headers,
+          cache: "no-store",
+        });
+
+        let data: Record<string, unknown> | null = null;
+        if (settingsRes.ok) {
+          data = (await settingsRes.json().catch(() => null)) as Record<string, unknown> | null;
+        }
+
+        let resolvedEndsAt = data ? pickEndsAt(data) : null;
+        const subObj =
+          data?.subscription && typeof data.subscription === "object"
+            ? (data.subscription as Record<string, unknown>)
+            : {};
+
+        let resolvedStatus =
+          (typeof subObj.effectiveStatus === "string" && subObj.effectiveStatus) ||
+          (typeof subObj.status === "string" && subObj.status) ||
+          (typeof data?.subscriptionStatus === "string" && data.subscriptionStatus) ||
+          null;
+
+        let resolvedPlanId =
+          (typeof subObj.planId === "string" && subObj.planId) ||
+          (typeof data?.planId === "string" && data.planId) ||
+          null;
+
+        if (!resolvedEndsAt) {
+          const subRes = await fetch(`/api/subscription${qs}`, {
+            headers,
+            cache: "no-store",
+          });
+          if (subRes.ok) {
+            const subData = (await subRes.json().catch(() => null)) as Record<string, unknown> | null;
+            if (subData) {
+              resolvedEndsAt = pickEndsAt(subData);
+              const sSub =
+                subData.subscription && typeof subData.subscription === "object"
+                  ? (subData.subscription as Record<string, unknown>)
+                  : {};
+              resolvedStatus =
+                (typeof sSub.effectiveStatus === "string" && sSub.effectiveStatus) ||
+                (typeof subData.subscriptionStatus === "string" && subData.subscriptionStatus) ||
+                resolvedStatus;
+              resolvedPlanId =
+                (typeof sSub.planId === "string" && sSub.planId) || resolvedPlanId;
+            }
+          }
+        }
+
+        if (cancelled) return;
+        if (resolvedStatus) setStatus(resolvedStatus);
+        if (resolvedEndsAt) setEndsAt(resolvedEndsAt);
+        if (resolvedPlanId) setPlanId(resolvedPlanId);
+      } catch {}
+    }
+
+    void loadSubscription();
     return () => {
       cancelled = true;
     };
