@@ -6,7 +6,14 @@ import {
   buildStoreHeaders,
 } from "@/lib/store-session";
 import SubscriptionStatusBar from "@/components/SubscriptionStatusBar";
-import React, { FormEvent, useEffect, useRef, useState } from "react";
+import MerchantSubscriptionView from "@/components/MerchantSubscriptionView";
+import React, {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import MerchantSettingsPanel, {
   type MerchantSettings,
 } from "./merchant-settings";
@@ -847,7 +854,8 @@ export default function SmartRadarPage({
   const [bulkApplying, setBulkApplying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
+  const [showSubscriptionView, setShowSubscriptionView] = useState(false);
+  const [subscriptionRefreshKey, setSubscriptionRefreshKey] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [riskFilter, setRiskFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -909,6 +917,16 @@ export default function SmartRadarPage({
   const [trackingCode, setTrackingCode] = useState("");
 
   const t = T[lang];
+
+ const handleOpenSubscription = useCallback(() => {
+  setShowMerchantSettings(false);
+  setShowSubscriptionView(true);
+}, []);
+
+  const handleSubscriptionSubmitted = useCallback(() => {
+    setSubscriptionRefreshKey((prev) => prev + 1);
+    setShowSubscriptionView(false);
+  }, []);
 
   function loadCarrierForm(
     carName: string,
@@ -1973,24 +1991,22 @@ export default function SmartRadarPage({
           </div>
         </div>
 <SubscriptionStatusBar
+  key={subscriptionRefreshKey}
   storeSecret={webhookSecret || initialStoreSecret}
-  onOpenSubscription={() => {
-    window.location.href = "/admin/pricing";
-  }}
+  onOpenSubscription={handleOpenSubscription}
 />
-        {showMerchantSettings && (
-          <MerchantSettingsPanel
-            initialSecret={webhookSecret}
-            lang={lang}
-            onConnected={(secret: string, settings: MerchantSettings) => {
-              setWebhookSecret(secret);
-              setSettingsKey(secret);
-              applyMerchantSettings(settings);
-            }}
-            onSaved={applyMerchantSettings}
-          />
-        )}
-
+{showSubscriptionView ? (
+  <MerchantSubscriptionView
+    storeSecret={webhookSecret || initialStoreSecret}
+    onBackToPlatform={() => setShowSubscriptionView(false)}
+    onSubmitted={handleSubscriptionSubmitted}
+  />
+) : showMerchantSettings ? (
+  <MerchantSettingsPanel
+    initialSecret={webhookSecret || initialStoreSecret}
+    lang={lang}
+  />
+) : null}
         {showCarrierSettings && (
           <form
             onSubmit={handleSaveCarrierConfig}

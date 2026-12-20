@@ -15,8 +15,7 @@ function calcRemainingDays(endsAt?: string | null): number | null {
   if (!endsAt) return null;
   const targetMs = Date.parse(endsAt);
   if (!Number.isFinite(targetMs)) return null;
-  const diffDays = Math.ceil((targetMs - Date.now()) / (1000 * 60 * 60 * 24));
-  return Math.max(0, diffDays);
+  return Math.max(0, Math.ceil((targetMs - Date.now()) / 86_400_000));
 }
 
 function formatDateAr(endsAt?: string | null): string {
@@ -56,36 +55,36 @@ export default function SubscriptionStatusBar({
   }, [initialStatus, initialEndsAt, initialPlanId]);
 
   useEffect(() => {
-    const session = loadStoreSession();
-    const effectiveSecret = (storeSecret || session.storeSecret || "").trim();
-    const effectiveMerchantId = (session.merchantId || "").trim();
-
-    if (!effectiveSecret && !effectiveMerchantId) return;
-    if (initialStatus && initialEndsAt) return;
-
     let cancelled = false;
-    const params = new URLSearchParams();
-    if (effectiveSecret) params.set("storeSecret", effectiveSecret);
-    if (effectiveMerchantId) params.set("merchantId", effectiveMerchantId);
+    try {
+      const session = loadStoreSession();
+      const effectiveSecret = (storeSecret || session?.storeSecret || "").trim();
+      const effectiveMerchantId = (session?.merchantId || "").trim();
+      if (!effectiveSecret && !effectiveMerchantId) return;
+      if (initialStatus && initialEndsAt) return;
 
-    const qs = params.toString() ? `?${params.toString()}` : "";
+      const params = new URLSearchParams();
+      if (effectiveSecret) params.set("storeSecret", effectiveSecret);
+      if (effectiveMerchantId) params.set("merchantId", effectiveMerchantId);
+      const qs = params.toString() ? `?${params.toString()}` : "";
 
-    fetch(`/api/settings${qs}`, {
-      headers: buildStoreHeaders({
-        storeSecret: effectiveSecret,
-        merchantId: effectiveMerchantId,
-      }),
-      cache: "no-store",
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        const sub = data.subscription ?? data;
-        if (typeof sub.status === "string") setStatus(sub.status);
-        if (typeof sub.subscriptionEndsAt === "string") setEndsAt(sub.subscriptionEndsAt);
-        if (typeof sub.planId === "string") setPlanId(sub.planId);
+      fetch(`/api/settings${qs}`, {
+        headers: buildStoreHeaders({
+          storeSecret: effectiveSecret,
+          merchantId: effectiveMerchantId,
+        }),
+        cache: "no-store",
       })
-      .catch(() => {});
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled || !data) return;
+          const sub = data.subscription ?? data;
+          if (typeof sub.status === "string") setStatus(sub.status);
+          if (typeof sub.subscriptionEndsAt === "string") setEndsAt(sub.subscriptionEndsAt);
+          if (typeof sub.planId === "string") setPlanId(sub.planId);
+        })
+        .catch(() => {});
+    } catch {}
 
     return () => {
       cancelled = true;

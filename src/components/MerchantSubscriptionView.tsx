@@ -1,383 +1,334 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { loadStoreSession, buildStoreHeaders } from "@/lib/store-session";
 
-type PlanItem = {
-  id: "1M" | "3M" | "6M" | "1Y";
-  label: string;
-  durationDays: number;
-  priceDzd: number;
-  badge?: string;
+export type PaymentInfo = {
+  recipientName?: string;
+  ccpAccount?: string;
+  ripAccount?: string;
+  bankLabel?: string;
 };
 
-type SubscriptionInfo = {
-  accessAllowed: boolean;
-  effectiveStatus: "TRIAL" | "ACTIVE" | "EXPIRED" | "PENDING_REVIEW";
-  rawStatus: string;
-  planId: string;
-  subscriptionEndsAt: string | null;
-  activeUntil: string | null;
-  remainingDays: number;
-  isExpired: boolean;
+export type MerchantSubscriptionViewProps = {
+  storeSecret?: string;
+  merchantId?: string;
+  currentPlanId?: string | null;
+  currentStatus?: string | null;
+  paymentInfo?: PaymentInfo;
+  onBackToPlatform: () => void;
+  onSubmitted?: () => void;
+  onOpenSubscription?: () => void;
 };
 
-type PaymentDetails = {
-  ccpName: string;
-  ccpAccount: string;
-  ripNumber: string;
-};
-
-type PaymentProof = {
-  planId: string;
-  planLabel: string;
-  amountDzd: number;
-  paymentMethod: string;
-  paymentReference: string;
-  senderName: string | null;
-  submittedAt: string;
-  status: string;
-};
-
-type SubscriptionApiResponse = {
-  merchantId: string | null;
-  storeName: string | null;
-  subscription: SubscriptionInfo;
-  plans: PlanItem[];
-  paymentDetails: PaymentDetails;
-  latestPaymentProof: PaymentProof | null;
-  error?: string;
-};
-
-function formatStatusLabel(status?: string): string {
-  switch (status) {
-    case "ACTIVE":
-      return "مفعّل (ACTIVE)";
-    case "PENDING_REVIEW":
-      return "قيد المراجعة (PENDING_REVIEW)";
-    case "TRIAL":
-      return "فترة تجريبية (TRIAL)";
-    case "EXPIRED":
-      return "منتهي الصلاحية (EXPIRED)";
-    default:
-      return status || "غير محدد";
-  }
-}
+const PLANS = [
+  { id: "1M", label: "شهر واحد", priceDzd: 2500 },
+  { id: "3M", label: "3 أشهر", priceDzd: 6500 },
+  { id: "6M", label: "6 أشهر", priceDzd: 12000 },
+  { id: "1Y", label: "سنة كاملة", priceDzd: 22000 },
+];
 
 export default function MerchantSubscriptionView({
-  merchantId,
   storeSecret,
-}: {
-  merchantId?: string;
-  storeSecret?: string;
-}) {
-  const [data, setData] = useState<SubscriptionApiResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  merchantId,
+  currentPlanId,
+  currentStatus,
+  paymentInfo,
+  onBackToPlatform,
+  onSubmitted,
+}: MerchantSubscriptionViewProps) {
+  const [selectedPlan, setSelectedPlan] = useState<string>(currentPlanId || "3M");
+  const [mode, setMode] = useState<"NONE" | "CCP_PROOF" | "ONLINE_PAY">("NONE");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [referenceCode, setReferenceCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  const [selectedPlanId, setSelectedPlanId] = useState<"1M" | "3M" | "6M" | "1Y">("1M");
-  const [paymentMethod, setPaymentMethod] = useState<"CCP" | "RIP">("CCP");
-  const [paymentReference, setPaymentReference] = useState("");
-  const [senderName, setSenderName] = useState("");
-  const [notes, setNotes] = useState("");
-
-  const loadSubscriptionData = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const params = new URLSearchParams();
-      if (merchantId) params.set("merchantId", merchantId);
-      if (storeSecret) params.set("storeSecret", storeSecret);
-      const query = params.toString() ? `?${params.toString()}` : "";
-
-      const headers: Record<string, string> = {};
-      if (storeSecret) headers["x-store-secret"] = storeSecret;
-
-      const res = await fetch(`/api/subscription${query}`, {
-        cache: "no-store",
-        headers,
-      });
-      const json = (await res.json()) as SubscriptionApiResponse;
-
-      if (!res.ok) {
-        setErrorMsg(json.error || "تعذر تحميل بيانات الاشتراك.");
-      } else {
-        setData(json);
-        if (json.latestPaymentProof?.planId) {
-          const id = json.latestPaymentProof.planId as "1M" | "3M" | "6M" | "1Y";
-          if (["1M", "3M", "6M", "1Y"].includes(id)) {
-            setSelectedPlanId(id);
-          }
-        }
-      }
-    } catch {
-      setErrorMsg("حدث خطأ في الاتصال أثناء جلب بيانات الاشتراك.");
-    } finally {
-      setLoading(false);
-    }
-  }, [merchantId, storeSecret]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sessionState, setSessionState] = useState<{
+    storeSecret: string;
+    merchantId: string;
+  }>({ storeSecret: "", merchantId: "" });
 
   useEffect(() => {
-    loadSubscriptionData();
-  }, [loadSubscriptionData]);
+    try {
+      const s = loadStoreSession();
+      setSessionState({
+        storeSecret: (s?.storeSecret || "").trim(),
+        merchantId: (s?.merchantId || "").trim(),
+      });
+    } catch {
+      setSessionState({ storeSecret: "", merchantId: "" });
+    }
+  }, []);
 
-  async function handleSubmitProof(e: React.FormEvent) {
+  const effectiveSecret = (storeSecret || sessionState.storeSecret || "").trim();
+  const effectiveMerchantId = (
+    merchantId ||
+    sessionState.merchantId ||
+    ""
+  ).trim();
+
+  async function handleSubmitCcpProof(e: React.FormEvent) {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
+    setError(null);
+    setMessage(null);
 
-    if (!paymentReference.trim()) {
-      setErrorMsg("يرجى إدخال رقم العملية أو مرجع إيصال الدفع.");
+    if (!receiptFile && !referenceCode.trim()) {
+      setError("يرجى إدخال رقم المرجع أو اختيار صورة/ملف وصل الإيداع أولاً.");
       return;
     }
 
     setSubmitting(true);
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (storeSecret) headers["x-store-secret"] = storeSecret;
+      const formData = new FormData();
+      formData.append("planId", selectedPlan);
+      formData.append("paymentMethod", "CCP");
+      formData.append("paymentReference", referenceCode.trim());
+      if (effectiveSecret) formData.append("storeSecret", effectiveSecret);
+      if (effectiveMerchantId) formData.append("merchantId", effectiveMerchantId);
+      if (receiptFile) formData.append("file", receiptFile);
 
-      const res = await fetch("/api/subscription", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          merchantId: data?.merchantId || merchantId,
-          storeSecret,
-          planId: selectedPlanId,
-          paymentMethod,
-          paymentReference: paymentReference.trim(),
-          senderName: senderName.trim() || undefined,
-          notes: notes.trim() || undefined,
-        }),
+      const headers = buildStoreHeaders({
+        storeSecret: effectiveSecret,
+        merchantId: effectiveMerchantId,
       });
 
-      const json = await res.json();
+      const res = await fetch("/api/subscription/proof", {
+        method: "POST",
+        headers,
+        body: formData,
+        cache: "no-store",
+      });
+
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(json.error || "تعذر إرسال بيانات الدفع.");
-      } else {
-        setSuccessMsg(
-          json.message || "تم إرسال طلب الاشتراك وهو الآن قيد المراجعة."
+        setError(
+          data?.error ||
+            "تعذر إرسال وصل الإيداع، تحقق من المسار /api/subscription/proof."
         );
-        setPaymentReference("");
-        await loadSubscriptionData();
+        return;
       }
+
+      setMessage(
+        "تم رفع الوصل بنجاح، اشتراكك الآن قيد المراجعة (PENDING_REVIEW)."
+      );
+      setReceiptFile(null);
+      setReferenceCode("");
+      onSubmitted?.();
     } catch {
-      setErrorMsg("حدث خطأ في الشبكة أثناء إرسال طلب الدفع.");
+      setError("حدث خطأ في الاتصال أثناء رفع الوصل.");
     } finally {
       setSubmitting(false);
     }
   }
 
-  const chosenPlan =
-    data?.plans.find((p) => p.id === selectedPlanId) ?? data?.plans[0] ?? null;
+  async function handleStartOnlineCheckout() {
+    setError(null);
+    setMessage(null);
+    setSubmitting(true);
 
-  if (loading) {
-    return (
-      <div dir="rtl" className="p-6 text-sm text-gray-600">
-        جاري تحميل بيانات الاشتراك والباقات...
-      </div>
-    );
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        ...buildStoreHeaders({
+          storeSecret: effectiveSecret,
+          merchantId: effectiveMerchantId,
+        }),
+      };
+
+      const res = await fetch("/api/subscription/checkout", {
+        method: "POST",
+        headers,
+        cache: "no-store",
+        body: JSON.stringify({
+          planId: selectedPlan,
+          method: "ONLINE_GATEWAY",
+          storeSecret: effectiveSecret,
+          merchantId: effectiveMerchantId,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(
+          data?.error || "بوابة الدفع الإلكتروني غير مفعلة بعد على الخادم."
+        );
+        return;
+      }
+
+      if (data?.checkoutUrl && typeof window !== "undefined") {
+        window.location.assign(data.checkoutUrl);
+        return;
+      }
+
+      setMessage("تم إنشاء طلب الدفع الآمن.");
+    } catch {
+      setError("تعذر بدء عملية الدفع الإلكتروني.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
-    <div dir="rtl" className="mx-auto max-w-4xl space-y-6 p-6 text-right">
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">إدارة الاشتراك والباقات</h1>
-            <p className="text-sm text-gray-500">
-              {data?.storeName ? `المتجر: ${data.storeName}` : "حالة الاشتراك الحالية"}
-            </p>
-          </div>
-          <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">
-            {formatStatusLabel(data?.subscription?.effectiveStatus)}
-          </span>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
-          <div className="rounded-lg bg-gray-50 p-3">
-            <div className="text-gray-500">الباقة الحالية</div>
-            <div className="mt-1 font-semibold text-gray-900">
-              {data?.subscription?.planId || "غير محدد"}
-            </div>
-          </div>
-          <div className="rounded-lg bg-gray-50 p-3">
-            <div className="text-gray-500">الأيام المتبقية</div>
-            <div className="mt-1 font-semibold text-gray-900">
-              {data?.subscription?.remainingDays ?? 0} يوم
-            </div>
-          </div>
-          <div className="rounded-lg bg-gray-50 p-3">
-            <div className="text-gray-500">ينتهي في</div>
-            <div className="mt-1 font-semibold text-gray-900">
-              {data?.subscription?.subscriptionEndsAt
-                ? new Date(data.subscription.subscriptionEndsAt).toLocaleDateString("ar-DZ")
-                : "غير محدد"}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {errorMsg && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {errorMsg}
-        </div>
-      )}
-
-      {successMsg && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          {successMsg}
-        </div>
-      )}
-
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-bold text-gray-900">1. اختر الباقة المناسبة</h2>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {data?.plans.map((plan) => {
-            const active = plan.id === selectedPlanId;
-            return (
-              <button
-                key={plan.id}
-                type="button"
-                onClick={() => setSelectedPlanId(plan.id)}
-                className={`rounded-xl border p-4 text-right transition ${
-                  active
-                    ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-200"
-                    : "border-gray-200 hover:border-gray-300"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-gray-900">{plan.label}</span>
-                  {plan.badge && (
-                    <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                      {plan.badge}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 text-lg font-extrabold text-blue-700">
-                  {plan.priceDzd.toLocaleString("ar-DZ")} دج
-                </div>
-                <div className="mt-1 text-xs text-gray-500">{plan.durationDays} يوماً</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-3">
-          <h2 className="text-base font-bold text-gray-900">2. بيانات الدفع (CCP / RIP)</h2>
-          <p className="text-xs text-gray-500">
-            حوّل المبلغ المستحق للباقة المختارة
-            {chosenPlan ? ` (${chosenPlan.priceDzd.toLocaleString("ar-DZ")} دج)` : ""} ثم أدخل رقم العملية في النموذج المجاور.
+    <div
+      dir="rtl"
+      className="mx-auto max-w-3xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">
+            إدارة الباقة والتجديد
+          </h2>
+          <p className="text-xs text-slate-500">
+            الحالة الحالية: <strong>{currentStatus || "TRIAL"}</strong>
           </p>
-          <div className="rounded-lg bg-gray-50 p-3 text-sm space-y-2">
-            <div>
-              <span className="text-gray-500">الاسم واللقب: </span>
-              <span className="font-semibold text-gray-900">
-                {data?.paymentDetails?.ccpName || "-"}
-              </span>
-            </div>
-            <div>
-              <span className="text-gray-500">حساب CCP: </span>
-              <span className="font-mono font-semibold text-gray-900">
-                {data?.paymentDetails?.ccpAccount || "-"}
-              </span>
-            </div>
-            <div>
-              <span className="text-gray-500">رقم RIP: </span>
-              <span className="font-mono font-semibold text-gray-900">
-                {data?.paymentDetails?.ripNumber || "-"}
-              </span>
-            </div>
-          </div>
-
-          {data?.latestPaymentProof && (
-            <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3 text-xs space-y-1">
-              <div className="font-bold text-gray-800">آخر إيصال دفع مسجّل</div>
-              <div className="text-gray-600">
-                الباقة: {data.latestPaymentProof.planLabel} — المرجع:{" "}
-                <span className="font-mono">{data.latestPaymentProof.paymentReference}</span>
-              </div>
-              <div className="text-gray-600">
-                الوسيلة: {data.latestPaymentProof.paymentMethod} — الحالة:{" "}
-                <span className="font-semibold">{data.latestPaymentProof.status}</span>
-              </div>
-            </div>
-          )}
         </div>
 
-        <form
-          onSubmit={handleSubmitProof}
-          className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4"
+        <button
+          type="button"
+          onClick={() => onBackToPlatform()}
+          className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100"
         >
-          <h2 className="text-base font-bold text-gray-900">3. إرسال إثبات الدفع</h2>
+          العودة لواجهة المنصة
+        </button>
+      </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              وسيلة الدفع
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as "CCP" | "RIP")}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+      <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+        <div className="font-semibold text-slate-800">
+          معلومات الحساب المسجلة للتحويل
+        </div>
+        <div className="text-slate-600">
+          الاسم:{" "}
+          <strong className="text-slate-900">
+            {paymentInfo?.recipientName || "غير مسجل"}
+          </strong>
+        </div>
+        <div className="text-slate-600">
+          CCP:{" "}
+          <strong className="text-slate-900">
+            {paymentInfo?.ccpAccount || "غير مسجل"}
+          </strong>
+        </div>
+        <div className="text-slate-600">
+          RIP / الحساب:{" "}
+          <strong className="text-slate-900">
+            {paymentInfo?.ripAccount || "غير مسجل"}
+          </strong>
+        </div>
+        {paymentInfo?.bankLabel ? (
+          <div className="text-slate-600">
+            ملاحظة:{" "}
+            <strong className="text-slate-900">{paymentInfo.bankLabel}</strong>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+        {PLANS.map((plan) => {
+          const active = selectedPlan === plan.id;
+          return (
+            <button
+              key={plan.id}
+              type="button"
+              onClick={() => setSelectedPlan(plan.id)}
+              className={`rounded-xl border p-3 text-right transition ${
+                active
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-200 bg-white text-slate-800 hover:border-slate-400"
+              }`}
             >
-              <option value="CCP">CCP (بريد الجزائر)</option>
-              <option value="RIP">RIP (تحويل بنكي / بريدي)</option>
-            </select>
+              <div className="text-sm font-bold">{plan.label}</div>
+              <div className="text-xs opacity-80">
+                {plan.priceDzd.toLocaleString("ar-DZ")} دج
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setMessage(null);
+            setMode("CCP_PROOF");
+          }}
+          className="rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-700"
+        >
+          رفع وصل الإيداع (CCP / مركز البريد)
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setMessage(null);
+            setMode("ONLINE_PAY");
+            void handleStartOnlineCheckout();
+          }}
+          disabled={submitting}
+          className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+        >
+          الدفع الإلكتروني الآمن (بريدي موب / بطاقة)
+        </button>
+      </div>
+
+      {mode === "CCP_PROOF" ? (
+        <form
+          onSubmit={handleSubmitCcpProof}
+          className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4"
+        >
+          <div className="text-sm font-semibold text-amber-900">
+            إرسال وصل إيداع CCP
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              رقم العملية / مرجع الإيصال *
+            <label className="mb-1 block text-xs text-slate-700">
+              رقم المرجع / العملية
             </label>
             <input
               type="text"
-              required
-              value={paymentReference}
-              onChange={(e) => setPaymentReference(e.target.value)}
-              placeholder="مثال: 123456789 أو رقم حوالة CCP"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              value={referenceCode}
+              onChange={(e) => setReferenceCode(e.target.value)}
+              placeholder="مثال: CCP-2026-001"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              اسم المرسل (اختياري)
+            <label className="mb-1 block text-xs text-slate-700">
+              صورة أو PDF للوصل
             </label>
             <input
-              type="text"
-              value={senderName}
-              onChange={(e) => setSenderName(e.target.value)}
-              placeholder="الاسم الظاهر على وصل الدفع"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              ملاحظات إضافية (اختياري)
-            </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="أي توضيح إضافي للإدارة"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
           >
-            {submitting ? "جاري الإرسال..." : "إرسال إثبات الدفع للمراجعة"}
+            {submitting ? "جاري الإرسال..." : "تأكيد وإرسال الوصل"}
           </button>
         </form>
-      </div>
+      ) : null}
+
+      {message ? (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+          {message}
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
+          {error}
+        </div>
+      ) : null}
     </div>
   );
 }

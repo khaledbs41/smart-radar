@@ -143,11 +143,28 @@ function readMerchantConfigsFromJson(
 }
 
 async function findMerchantBySecret(secret: string) {
-  return prisma.merchant.findFirst({
-    where: {
-      OR: [{ storeSecret: secret }, { id: secret }],
+  const clean = secret.trim();
+  if (!clean) return null;
+
+  const list = await prisma.merchant.findMany({
+    select: {
+      id: true,
+      storeName: true,
+      carrierConfigs: true,
     },
+    take: 50,
   });
+
+  return (
+    list.find((m) => {
+      if (m.id === clean || m.storeName === clean) return true;
+      const parsed = parseJsonObj(m.carrierConfigs);
+      const storeSettingsObj = parseJsonObj(parsed.storeSettings);
+      return (
+        parsed.storeSecret === clean || storeSettingsObj.storeSecret === clean
+      );
+    }) ?? null
+  );
 }
 
 async function syncConfigsToMerchantJson(
@@ -319,6 +336,7 @@ export async function POST(req: NextRequest) {
         })
       : await prisma.carrierConfig.create({
           data: {
+            id: randomUUID(),
             merchantId: merchant.id,
             carrierKey,
             carrierName,

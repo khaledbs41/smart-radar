@@ -1,15 +1,74 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   PlatformPricingSettings,
   DEFAULT_PLATFORM_SETTINGS,
+  type SubscriptionPlanId,
 } from "@/lib/subscription";
+
+const INITIAL_PAYMENT_DEFAULTS = {
+  ccpName: "خالد بوصييود",
+  ccpAccount: "10838498 clé 64",
+  ripNumber: "00799999001083849882",
+};
+
+function toFinitePrice(value: unknown, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num) : fallback;
+}
+
+function normalizeSettings(raw: unknown): PlatformPricingSettings {
+  const record =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const plansRaw =
+    record.plans && typeof record.plans === "object" && !Array.isArray(record.plans)
+      ? (record.plans as Record<string, unknown>)
+      : {};
+
+  const plans: Record<SubscriptionPlanId, number> = {
+    "1M": toFinitePrice(plansRaw["1M"] ?? plansRaw.monthly30, DEFAULT_PLATFORM_SETTINGS.plans["1M"]),
+    "3M": toFinitePrice(plansRaw["3M"] ?? plansRaw.quarterly90, DEFAULT_PLATFORM_SETTINGS.plans["3M"]),
+    "6M": toFinitePrice(plansRaw["6M"] ?? plansRaw.semiAnnual180, DEFAULT_PLATFORM_SETTINGS.plans["6M"]),
+    "1Y": toFinitePrice(plansRaw["1Y"] ?? plansRaw.annual365, DEFAULT_PLATFORM_SETTINGS.plans["1Y"]),
+  };
+
+  const ccpName =
+    typeof record.ccpName === "string" && record.ccpName.trim()
+      ? record.ccpName.trim()
+      : typeof record.accountHolder === "string" && record.accountHolder.trim()
+        ? record.accountHolder.trim()
+        : INITIAL_PAYMENT_DEFAULTS.ccpName;
+
+  const ccpAccount =
+    typeof record.ccpAccount === "string" && record.ccpAccount.trim()
+      ? record.ccpAccount.trim()
+      : INITIAL_PAYMENT_DEFAULTS.ccpAccount;
+
+  const ripNumber =
+    typeof record.ripNumber === "string" && record.ripNumber.trim()
+      ? record.ripNumber.trim()
+      : typeof record.rip === "string" && record.rip.trim()
+        ? record.rip.trim()
+        : INITIAL_PAYMENT_DEFAULTS.ripNumber;
+
+  return {
+    plans,
+    ccpName,
+    ccpAccount,
+    ripNumber,
+  };
+}
 
 export default function AdminPricingPage() {
   const [adminKey, setAdminKey] = useState("");
-  const [settings, setSettings] = useState<PlatformPricingSettings>(
-    DEFAULT_PLATFORM_SETTINGS
+  const [settings, setSettings] = useState<PlatformPricingSettings>(() =>
+    normalizeSettings({
+      ...DEFAULT_PLATFORM_SETTINGS,
+      ...INITIAL_PAYMENT_DEFAULTS,
+    })
   );
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{
@@ -17,44 +76,71 @@ export default function AdminPricingPage() {
     text: string;
   } | null>(null);
 
-  useEffect(() => {
-    fetch("/api/admin/settings")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.settings) {
-          setSettings(data.settings);
-        }
-      })
-      .catch(() => {
-        // يُترك على الإعدادات الافتراضية في حال عدم توفر مفتاح مسبقاً
+  const loadSettings = useCallback(async (key?: string) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (key && key.trim()) {
+        headers["x-admin-secret"] = key.trim();
+      }
+      const res = await fetch("/api/admin/settings", {
+        cache: "no-store",
+        headers,
       });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const source = data?.settings ?? data?.data ?? data;
+      if (source) {
+        setSettings(normalizeSettings(source));
+      }
+    } catch {
+      // يُترك على الإعدادات الحالية في حال تعذر الجلب
+    }
   }, []);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setMessage(null);
 
+    const trimmedKey = adminKey.trim();
+    const payload: PlatformPricingSettings = {
+      plans: {
+        "1M": toFinitePrice(settings.plans["1M"], DEFAULT_PLATFORM_SETTINGS.plans["1M"]),
+        "3M": toFinitePrice(settings.plans["3M"], DEFAULT_PLATFORM_SETTINGS.plans["3M"]),
+        "6M": toFinitePrice(settings.plans["6M"], DEFAULT_PLATFORM_SETTINGS.plans["6M"]),
+        "1Y": toFinitePrice(settings.plans["1Y"], DEFAULT_PLATFORM_SETTINGS.plans["1Y"]),
+      },
+      ccpName: settings.ccpName.trim() || INITIAL_PAYMENT_DEFAULTS.ccpName,
+      ccpAccount: settings.ccpAccount.trim() || INITIAL_PAYMENT_DEFAULTS.ccpAccount,
+      ripNumber: settings.ripNumber.trim() || INITIAL_PAYMENT_DEFAULTS.ripNumber,
+    };
+
     try {
       const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-secret": adminKey,
+          "x-admin-secret": trimmedKey,
         },
         body: JSON.stringify({
-          adminKey,
-          ...settings,
+          adminKey: trimmedKey,
+          ...payload,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ type: "error", text: data.error || "فشل الحفظ" });
+        setMessage({
+          type: "error",
+          text: typeof data?.error === "string" ? data.error : "فشل الحفظ",
+        });
       } else {
-        if (data.settings) {
-          setSettings(data.settings);
-        }
+        const saved = data?.settings ?? data?.data ?? payload;
+        setSettings(normalizeSettings(saved));
         setMessage({
           type: "success",
           text: "تم حفظ الأسعار وبيانات الدفع بنجاح! التغييرات سارية الآن للتجار.",
@@ -118,13 +204,17 @@ export default function AdminPricingPage() {
                 </label>
                 <input
                   type="number"
+                  min={0}
                   required
                   value={settings.plans["1M"]}
                   onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      plans: { ...settings.plans, "1M": Number(e.target.value) },
-                    })
+                    setSettings((prev) => ({
+                      ...prev,
+                      plans: {
+                        ...prev.plans,
+                        "1M": toFinitePrice(e.target.value, prev.plans["1M"]),
+                      },
+                    }))
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
                 />
@@ -135,13 +225,17 @@ export default function AdminPricingPage() {
                 </label>
                 <input
                   type="number"
+                  min={0}
                   required
                   value={settings.plans["3M"]}
                   onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      plans: { ...settings.plans, "3M": Number(e.target.value) },
-                    })
+                    setSettings((prev) => ({
+                      ...prev,
+                      plans: {
+                        ...prev.plans,
+                        "3M": toFinitePrice(e.target.value, prev.plans["3M"]),
+                      },
+                    }))
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
                 />
@@ -152,13 +246,17 @@ export default function AdminPricingPage() {
                 </label>
                 <input
                   type="number"
+                  min={0}
                   required
                   value={settings.plans["6M"]}
                   onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      plans: { ...settings.plans, "6M": Number(e.target.value) },
-                    })
+                    setSettings((prev) => ({
+                      ...prev,
+                      plans: {
+                        ...prev.plans,
+                        "6M": toFinitePrice(e.target.value, prev.plans["6M"]),
+                      },
+                    }))
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
                 />
@@ -169,13 +267,17 @@ export default function AdminPricingPage() {
                 </label>
                 <input
                   type="number"
+                  min={0}
                   required
                   value={settings.plans["1Y"]}
                   onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      plans: { ...settings.plans, "1Y": Number(e.target.value) },
-                    })
+                    setSettings((prev) => ({
+                      ...prev,
+                      plans: {
+                        ...prev.plans,
+                        "1Y": toFinitePrice(e.target.value, prev.plans["1Y"]),
+                      },
+                    }))
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
                 />
@@ -196,7 +298,7 @@ export default function AdminPricingPage() {
                 required
                 value={settings.ccpName}
                 onChange={(e) =>
-                  setSettings({ ...settings, ccpName: e.target.value })
+                  setSettings((prev) => ({ ...prev, ccpName: e.target.value }))
                 }
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
               />
@@ -210,7 +312,7 @@ export default function AdminPricingPage() {
                 required
                 value={settings.ccpAccount}
                 onChange={(e) =>
-                  setSettings({ ...settings, ccpAccount: e.target.value })
+                  setSettings((prev) => ({ ...prev, ccpAccount: e.target.value }))
                 }
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
                 dir="ltr"
@@ -225,7 +327,7 @@ export default function AdminPricingPage() {
                 required
                 value={settings.ripNumber}
                 onChange={(e) =>
-                  setSettings({ ...settings, ripNumber: e.target.value })
+                  setSettings((prev) => ({ ...prev, ripNumber: e.target.value }))
                 }
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
                 dir="ltr"

@@ -7,6 +7,89 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Merchant {
+  id                  String    @id @default(cuid())
+  storeName           String
+  phone               String?
+  email               String    @unique
+  planName            String    @default("STARTER")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  settingsJson        String?
+  whatsappEnabled     Boolean   @default(false)
+  whatsappPhoneId     String?
+  whatsappAccessToken String?
+  whatsappTemplate    String?   @default("cod_no_answer_ar")
+  storeSecret         String?
+  passwordHash        String?
+  subscriptionStatus  String    @default("PENDING")
+  resetTokenHash      String?
+  resetExpiresAt      DateTime?
+  returnShipFeeDzd    Int       @default(0)
+  blacklist           String[]  @default([])
+  carrierConfigs      Json?
+  orders              Order[]
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  merchantId      String
+  customerName    String
+  customerPhone   String
+  wilayaCode      String
+  wilayaName      String
+  totalAmountDzd  Int
+  status          OrderStatus   @default(PENDING_CONFIRMATION)
+  riskScore       Int           @default(0)
+  riskLevel       RiskLevel     @default(LOW)
+  trackingCode    String?
+  carrierName     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  externalOrderId String?
+  commune         String?
+  address         String?
+  productName     String
+  quantity        Int           @default(1)
+  unitPriceDzd    Int
+  shippingFeeDzd  Int           @default(0)
+  riskReasons     String?
+  deliveryNote    String?
+  merchant        Merchant      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  recoveryLogs    RecoveryLog[]
+
+  @@index([merchantId, status])
+  @@index([merchantId, customerPhone])
+  @@index([merchantId, createdAt])
+}
+
+model RecoveryLog {
+  id      String   @id @default(cuid())
+  orderId String
+  channel String
+  outcome String?
+  message String
+  replied Boolean  @default(false)
+  sentAt  DateTime @default(now())
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model CarrierConfig {
+  id                  String    @id
+  merchantId          String
+  carrierKey          String
+  carrierName         String
+  connectorType       String?   @default("CUSTOM_HTTP")
+  endpointUrl         String?
+  apiKey              String?
+  apiSecret           String?
+  hubId               String?
+  defaultDeliveryMode String?   @default("HOME")
+  enabled             Boolean?  @default(true)
+  createdAt           DateTime? @default(now())
+  updatedAt           DateTime? @default(now())
+}
+
 enum OrderStatus {
   PENDING_CONFIRMATION
   CONFIRMED
@@ -20,63 +103,4 @@ enum RiskLevel {
   LOW
   MEDIUM
   HIGH
-}
-
-model Merchant {
-  id                  String   @id @default(cuid())
-  storeName           String
-  phone               String?
-  email               String   @unique
-  planName            String   @default("STARTER")
-  settingsJson        String?
-  whatsappEnabled     Boolean  @default(false)
-  whatsappPhoneId     String?
-  whatsappAccessToken String?
-  whatsappTemplate    String?  @default("cod_no_answer_ar")
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
-  orders              Order[]
-}
-
-model Order {
-  id              String      @id @default(cuid())
-  merchantId      String
-  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-  externalOrderId String?
-  customerName    String
-  customerPhone   String
-  wilayaCode      String
-  wilayaName      String
-  commune         String?
-  address         String?
-  productName     String
-  quantity        Int         @default(1)
-  unitPriceDzd    Int
-  shippingFeeDzd  Int         @default(0)
-  totalAmountDzd  Int
-  carrierName     String?
-  trackingCode    String?
-  status          OrderStatus @default(PENDING_CONFIRMATION)
-  riskScore       Int         @default(0)
-  riskLevel       RiskLevel   @default(LOW)
-  riskReasons     String?
-  deliveryNote    String?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-  recoveryLogs    RecoveryLog[]
-
-  @@index([merchantId, status])
-  @@index([merchantId, customerPhone])
-  @@index([merchantId, createdAt])
-}
-
-model RecoveryLog {
-  id        String   @id @default(cuid())
-  orderId   String
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  channel   String
-  message   String
-  sentAt    DateTime @default(now())
-  replied   Boolean  @default(false)
-  outcome   String?
 }

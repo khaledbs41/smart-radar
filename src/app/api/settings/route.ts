@@ -114,10 +114,16 @@ async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>)
     return prisma.merchant.findUnique({ where: { id: merchantId }, select });
   }
   if (storeSecret) {
-    const bySecret = await prisma.merchant.findUnique({ where: { storeSecret }, select });
+    const bySecret = await prisma.merchant.findFirst({
+      where: { storeSecret },
+      select,
+    });
     if (bySecret) return bySecret;
 
-    const byId = await prisma.merchant.findUnique({ where: { id: storeSecret }, select });
+    const byId = await prisma.merchant.findUnique({
+      where: { id: storeSecret },
+      select,
+    });
     if (byId) return byId;
 
     return prisma.merchant.findFirst({ where: { storeName: storeSecret }, select });
