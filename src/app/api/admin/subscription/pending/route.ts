@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+
 function asRecord(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -39,7 +45,7 @@ export async function GET(req: NextRequest) {
     if (!isAdminAuthorized(req)) {
       return NextResponse.json(
         { ok: false, error: "مفتاح الأدمن غير صحيح أو مفقود" },
-        { status: 401 }
+        { status: 401, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -71,12 +77,14 @@ export async function GET(req: NextRequest) {
 
         if (!isPending) return null;
 
+        const amountNum =
+          typeof proofRaw.amountDzd === "number"
+            ? proofRaw.amountDzd
+            : Number(proofRaw.amountDzd);
+
         const latestPaymentProof = {
           planId: toStr(proofRaw.planId) || toStr(cfg.subscriptionPlanId) || null,
-          amountDzd:
-            typeof proofRaw.amountDzd === "number"
-              ? proofRaw.amountDzd
-              : Number(proofRaw.amountDzd) || null,
+          amountDzd: Number.isFinite(amountNum) && amountNum > 0 ? amountNum : null,
           paymentMethod: toStr(proofRaw.paymentMethod) || "CCP",
           paymentReference:
             toStr(proofRaw.paymentReference) || "UPLOADED_RECEIPT",
@@ -117,17 +125,20 @@ export async function GET(req: NextRequest) {
         return haystack.includes(query);
       });
 
-    return NextResponse.json({
-      ok: true,
-      count: items.length,
-      merchants: items,
-      items,
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        count: items.length,
+        merchants: items,
+        items,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (err) {
     console.error("GET /api/admin/subscription/pending error:", err);
     return NextResponse.json(
       { ok: false, error: "تعذر جلب الوصول المعلقة" },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }
