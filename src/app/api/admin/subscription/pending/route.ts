@@ -1,7 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-export const dynamic = "force-dynamic";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
@@ -57,7 +56,7 @@ export async function GET(req: NextRequest) {
   try {
     if (!isAdminAuthorized(req)) {
       return NextResponse.json(
-        { ok: false, error: "مفتاح الأدمن غير صحيح أو مفقود" },
+        { ok: false, error: "Ù…ÙØªØ§Ø­ Ø§Ù„Ø£Ø¯Ù…Ù† ØºÙŠØ± ØµØ­ÙŠØ­ Ø£Ùˆ Ù…ÙÙ‚ÙˆØ¯" },
         { status: 401, headers: NO_STORE_HEADERS }
       );
     }
@@ -161,7 +160,7 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     console.error("GET /api/admin/subscription/pending error:", err);
     return NextResponse.json(
-      { ok: false, error: "تعذر جلب الوصول المعلقة" },
+      { ok: false, error: "ØªØ¹Ø°Ø± Ø¬Ù„Ø¨ Ø§Ù„ÙˆØµÙˆÙ„ Ø§Ù„Ù…Ø¹Ù„Ù‚Ø©" },
       { status: 500, headers: NO_STORE_HEADERS }
     );
   }
