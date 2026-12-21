@@ -15,40 +15,51 @@ export type WorkspaceNavKey =
   | "subscription"
   | "settings";
 
-type RadarWorkspaceShellProps = {
+export type WorkspacePeriodKey = "today" | "yesterday" | "week" | "month";
+
+export type RadarWorkspaceShellProps = {
   brandName?: string;
+  lang?: "ar" | "fr";
+  onToggleLang?: () => void;
   activeNav: WorkspaceNavKey;
   onSelectNav: (key: WorkspaceNavKey) => void;
-  period: "today" | "yesterday" | "week" | "month";
-  onChangePeriod: (period: "today" | "yesterday" | "week" | "month") => void;
+  period: WorkspacePeriodKey;
+  onChangePeriod: (period: WorkspacePeriodKey) => void;
   onOpenFilter?: () => void;
   subscriptionSlot?: React.ReactNode;
   children: React.ReactNode;
 };
 
-const NAV_ITEMS: Array<{ key: WorkspaceNavKey; label: string; badge?: string }> = [
-  { key: "dashboard", label: "لوحة التحكم" },
-  { key: "performance", label: "الأداء" },
-  { key: "products", label: "المنتجات" },
-  { key: "orders", label: "الطلبات" },
-  { key: "customers", label: "العملاء", badge: "NEW" },
-  { key: "deliveries", label: "التوصيل" },
-  { key: "invoices", label: "الفواتير" },
-  { key: "stats", label: "الإحصائيات" },
-  { key: "sales", label: "المبيعات" },
-  { key: "subscription", label: "الباقة والتجديد" },
-  { key: "settings", label: "الإعدادات" },
+const NAV_ITEMS: Array<{
+  key: WorkspaceNavKey;
+  ar: string;
+  fr: string;
+  badge?: string;
+}> = [
+  { key: "dashboard", ar: "لوحة التحكم", fr: "Tableau de bord" },
+  { key: "performance", ar: "الأداء", fr: "Performance" },
+  { key: "products", ar: "المنتجات", fr: "Produits" },
+  { key: "orders", ar: "الطلبات", fr: "Commandes" },
+  { key: "customers", ar: "العملاء", fr: "Clients", badge: "NEW" },
+  { key: "deliveries", ar: "التوصيل", fr: "Livraison" },
+  { key: "invoices", ar: "الفواتير", fr: "Factures" },
+  { key: "stats", ar: "الإحصائيات", fr: "Statistiques" },
+  { key: "sales", ar: "المبيعات", fr: "Ventes" },
+  { key: "subscription", ar: "الباقة والتجديد", fr: "Abonnement" },
+  { key: "settings", ar: "الإعدادات", fr: "Paramètres" },
 ];
 
-const PERIODS: Array<{ key: "today" | "yesterday" | "week" | "month"; label: string }> = [
-  { key: "today", label: "اليوم" },
-  { key: "yesterday", label: "أمس" },
-  { key: "week", label: "الأسبوع الماضي" },
-  { key: "month", label: "الشهر الماضي" },
+const PERIODS: Array<{ key: WorkspacePeriodKey; ar: string; fr: string }> = [
+  { key: "today", ar: "اليوم", fr: "Aujourd'hui" },
+  { key: "yesterday", ar: "أمس", fr: "Hier" },
+  { key: "week", ar: "الأسبوع الماضي", fr: "7 derniers jours" },
+  { key: "month", ar: "الشهر الماضي", fr: "30 derniers jours" },
 ];
 
 export default function RadarWorkspaceShell({
   brandName = "الرادار الذكي",
+  lang = "ar",
+  onToggleLang,
   activeNav,
   onSelectNav,
   period,
@@ -58,15 +69,31 @@ export default function RadarWorkspaceShell({
   children,
 }: RadarWorkspaceShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const isAr = lang === "ar";
 
-  const currentLabel =
-    NAV_ITEMS.find((item) => item.key === activeNav)?.label ?? "لوحة التحكم";
+  const currentItem = NAV_ITEMS.find((item) => item.key === activeNav);
+  const currentLabel = currentItem
+    ? isAr
+      ? currentItem.ar
+      : currentItem.fr
+    : isAr
+      ? "لوحة التحكم"
+      : "Tableau de bord";
 
   return (
-    <div dir="rtl" className="flex min-h-screen bg-[#f5f6fa] text-slate-900">
+    <div
+      dir={isAr ? "rtl" : "ltr"}
+      className="flex min-h-screen bg-[#f5f6fa] text-slate-900"
+    >
       <aside
-        className={`fixed inset-y-0 right-0 z-40 flex w-64 flex-col bg-[#241447] text-slate-100 transition-transform lg:static lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "translate-x-full"
+        className={`fixed inset-y-0 z-40 flex w-64 flex-col bg-[#241447] text-slate-100 transition-transform lg:static lg:translate-x-0 ${
+          isAr ? "right-0" : "left-0"
+        } ${
+          sidebarOpen
+            ? "translate-x-0"
+            : isAr
+              ? "translate-x-full"
+              : "-translate-x-full"
         }`}
       >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
@@ -104,7 +131,7 @@ export default function RadarWorkspaceShell({
                     : "text-slate-300 hover:bg-white/10 hover:text-white"
                 }`}
               >
-                <span>{item.label}</span>
+                <span>{isAr ? item.ar : item.fr}</span>
                 {item.badge && (
                   <span className="rounded-md bg-violet-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     {item.badge}
@@ -135,14 +162,24 @@ export default function RadarWorkspaceShell({
                 ☰
               </button>
               <div className="text-xs font-bold tracking-wide text-slate-500">
-                الرئيسية <span className="mx-1 text-slate-300">/</span>
+                {isAr ? "الرئيسية" : "Accueil"}{" "}
+                <span className="mx-1 text-slate-300">/</span>
                 <span className="text-slate-900">{currentLabel}</span>
               </div>
             </div>
 
-            {subscriptionSlot && (
-              <div className="flex items-center gap-2">{subscriptionSlot}</div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {onToggleLang && (
+                <button
+                  type="button"
+                  onClick={onToggleLang}
+                  className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-500/25"
+                >
+                  {isAr ? "Français" : "العربية"}
+                </button>
+              )}
+              {subscriptionSlot}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-2.5 sm:px-6">
@@ -157,7 +194,7 @@ export default function RadarWorkspaceShell({
                     : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                 }`}
               >
-                {p.label}
+                {isAr ? p.ar : p.fr}
               </button>
             ))}
 
@@ -167,7 +204,7 @@ export default function RadarWorkspaceShell({
                 onClick={onOpenFilter}
                 className="rounded-full bg-violet-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-violet-500"
               >
-                تصفية
+                {isAr ? "إضافة طلب / تصفية" : "Ajouter / Filtrer"}
               </button>
             )}
           </div>

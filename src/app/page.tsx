@@ -1989,6 +1989,8 @@ export default function SmartRadarPage({
       <div className="print:hidden">
         <RadarWorkspaceShell
           brandName={lang === "ar" ? "الرادار الذكي" : "Smart Radar"}
+          lang={lang}
+onToggleLang={switchLang}
           activeNav={activeNav}
           onSelectNav={handleSelectWorkspaceNav}
           period={period}
@@ -2050,13 +2052,6 @@ export default function SmartRadarPage({
                   className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium"
                 >
                   {t.exportCsv} ({filtered.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={switchLang}
-                  className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-sm font-medium"
-                >
-                  {t.langBtn}
                 </button>
                 <button
                   type="button"
