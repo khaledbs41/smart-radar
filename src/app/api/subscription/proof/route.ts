@@ -12,6 +12,7 @@ import {
 } from "@/lib/subscription";
 
 const MAX_PROOF_BYTES = 5 * 1024 * 1024;
+const MAX_INLINE_PROOF_BYTES = Math.floor(1.5 * 1024 * 1024);
 const ALLOWED_MIME_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -126,7 +127,9 @@ async function findTargetMerchant(req: NextRequest, body: Record<string, unknown
 }
 
 async function saveProofFileIfPresent(merchantId: string, file: File | null) {
-  if (!file) return { proofUrl: null as string | null, proofFileName: null as string | null };
+  if (!file) {
+    return { proofUrl: null as string | null, proofFileName: null as string | null };
+  }
 
   const ext = ALLOWED_MIME_EXT[file.type];
   if (!ext) {
@@ -137,16 +140,31 @@ async function saveProofFileIfPresent(merchantId: string, file: File | null) {
   }
 
   const safeName = `${merchantId}-${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`;
-  const dirPath = path.join(process.cwd(), "public", "uploads", "proofs");
-  await mkdir(dirPath, { recursive: true });
-
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(dirPath, safeName), buffer);
 
-  return {
-    proofUrl: `/uploads/proofs/${safeName}`,
-    proofFileName: file.name || safeName,
-  };
+  try {
+    const dirPath = path.join(process.cwd(), "public", "uploads", "proofs");
+    await mkdir(dirPath, { recursive: true });
+    await writeFile(path.join(dirPath, safeName), buffer);
+
+    return {
+      proofUrl: `/uploads/proofs/${safeName}`,
+      proofFileName: file.name || safeName,
+    };
+  } catch {
+    if (buffer.byteLength <= MAX_INLINE_PROOF_BYTES) {
+      const base64 = buffer.toString("base64");
+      return {
+        proofUrl: `data:${file.type};base64,${base64}`,
+        proofFileName: file.name || safeName,
+      };
+    }
+
+    return {
+      proofUrl: null as string | null,
+      proofFileName: file.name || safeName,
+    };
+  }
 }
 
 export async function POST(req: NextRequest) {
