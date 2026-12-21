@@ -2799,7 +2799,9 @@ onToggleLang={switchLang}
                 {t.loading}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl bg-slate-900 border border-slate-800">
+              
+
+<div className="overflow-x-auto rounded-xl bg-slate-900 border border-slate-800">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-900/90 border-b border-slate-800 text-slate-400">
                     <tr>
