@@ -25,6 +25,7 @@ type PaymentProofSummary = {
   paymentMethod?: string;
   paymentReference?: string;
   proofUrl?: string | null;
+  proofFileName?: string | null;
   submittedAt?: string;
 };
 
@@ -70,10 +71,30 @@ function formatDateAr(iso?: string | null): string {
   });
 }
 
-function isPdfUrl(url?: string | null): boolean {
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  return lower.includes(".pdf") || lower.includes("application/pdf");
+function isPdfUrl(url?: string | null, fileName?: string | null): boolean {
+  const lowerUrl = (url || "").toLowerCase();
+  const lowerName = (fileName || "").toLowerCase();
+  return (
+    lowerUrl.includes(".pdf") ||
+    lowerUrl.includes("application/pdf") ||
+    lowerName.endsWith(".pdf")
+  );
+}
+
+function getDownloadFileName(label: string, proof: PaymentProofSummary): string {
+  if (proof.proofFileName && proof.proofFileName.trim()) {
+    return proof.proofFileName.trim();
+  }
+  const url = (proof.proofUrl || "").toLowerCase();
+  let ext = "png";
+  if (url.includes("application/pdf") || url.endsWith(".pdf")) ext = "pdf";
+  else if (url.includes("image/jpeg") || url.includes("image/jpg") || url.endsWith(".jpg")) ext = "jpg";
+  else if (url.includes("image/webp") || url.endsWith(".webp")) ext = "webp";
+
+  const safeRef = (proof.paymentReference || label || "proof")
+    .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `proof-${safeRef || "receipt"}.${ext}`;
 }
 
 export default function AdminSubscriptionActivator() {
@@ -93,6 +114,8 @@ export default function AdminSubscriptionActivator() {
     label: string;
     proof: PaymentProofSummary;
   } | null>(null);
+  const [previewZoom, setPreviewZoom] = useState<number>(1);
+  const [previewRotation, setPreviewRotation] = useState<number>(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [activatingId, setActivatingId] = useState<string | null>(null);
@@ -152,6 +175,18 @@ export default function AdminSubscriptionActivator() {
       // ignore
     }
   }, [fetchQueueWithSecret]);
+
+  useEffect(() => {
+    if (!preview) return;
+    setPreviewZoom(1);
+    setPreviewRotation(0);
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setPreview(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [preview]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -257,6 +292,23 @@ export default function AdminSubscriptionActivator() {
       targetPlanId: planId,
     });
   }
+
+  function zoomIn() {
+    setPreviewZoom((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))));
+  }
+
+  function zoomOut() {
+    setPreviewZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))));
+  }
+
+  function resetPreviewView() {
+    setPreviewZoom(1);
+    setPreviewRotation(0);
+  }
+
+  const previewIsPdf = preview
+    ? isPdfUrl(preview.proof.proofUrl, preview.proof.proofFileName)
+    : false;
 
   return (
     <div dir="rtl" className="min-h-screen bg-slate-950 text-slate-100">
@@ -534,43 +586,125 @@ export default function AdminSubscriptionActivator() {
           onClick={() => setPreview(null)}
         >
           <div
-            className="w-full max-w-2xl space-y-4 rounded-2xl border border-slate-700 bg-slate-900 p-5"
+            className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="text-sm font-bold text-white">
-                وصل الدفع — {preview.label}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold text-white">
+                  وصل الدفع — {preview.label}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                  {preview.proof.paymentReference && (
+                    <span>
+                      المرجع:{" "}
+                      <strong className="font-mono text-slate-200">
+                        {preview.proof.paymentReference}
+                      </strong>
+                    </span>
+                  )}
+                  {typeof preview.proof.amountDzd === "number" && (
+                    <span>
+                      •{" "}
+                      <strong className="text-emerald-300">
+                        {preview.proof.amountDzd.toLocaleString("ar-DZ")} دج
+                      </strong>
+                    </span>
+                  )}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreview(null)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-200 hover:bg-slate-700"
-              >
-                إغلاق
-              </button>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {preview.proof.proofUrl && !previewIsPdf && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={zoomOut}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-100 hover:bg-slate-700"
+                      title="تصغير"
+                    >
+                      -
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetPreviewView}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-100 hover:bg-slate-700"
+                      title="إعادة ضبط"
+                    >
+                      {Math.round(previewZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={zoomIn}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-100 hover:bg-slate-700"
+                      title="تكبير"
+                    >
+                      +
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewRotation((r) => (r + 90) % 360)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-100 hover:bg-slate-700"
+                      title="تدوير 90 درجة"
+                    >
+                      تدوير
+                    </button>
+                  </>
+                )}
+
+                {preview.proof.proofUrl && (
+                  <a
+                    href={preview.proof.proofUrl}
+                    download={getDownloadFileName(preview.label, preview.proof)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    تحميل
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                >
+                  إغلاق
+                </button>
+              </div>
             </div>
 
-            {preview.proof.proofUrl ? (
-              isPdfUrl(preview.proof.proofUrl) ? (
-                <iframe
-                  src={preview.proof.proofUrl}
-                  title="معاينة PDF"
-                  className="h-96 w-full rounded-xl border border-slate-800 bg-white"
-                />
-              ) : (
-                <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-2">
+            <div
+              onWheel={(e) => {
+                if (!preview.proof.proofUrl || previewIsPdf) return;
+                e.preventDefault();
+                if (e.deltaY < 0) zoomIn();
+                else zoomOut();
+              }}
+              className="flex min-h-[340px] flex-1 items-center justify-center overflow-auto bg-slate-950 p-4"
+            >
+              {preview.proof.proofUrl ? (
+                previewIsPdf ? (
+                  <iframe
+                    src={preview.proof.proofUrl}
+                    title="معاينة PDF"
+                    className="h-[68vh] w-full rounded-xl border border-slate-800 bg-white"
+                  />
+                ) : (
                   <img
                     src={preview.proof.proofUrl}
                     alt="وصل الدفع"
-                    className="max-h-[60vh] rounded-lg object-contain"
+                    style={{
+                      transform: `scale(${previewZoom}) rotate(${previewRotation}deg)`,
+                      transformOrigin: "center center",
+                    }}
+                    className="max-h-[65vh] max-w-full rounded-lg object-contain transition-transform duration-150 select-none"
                   />
+                )
+              ) : (
+                <div className="rounded-xl border border-slate-800 bg-slate-950 p-6 text-center text-xs text-slate-400">
+                  لا يوجد ملف مرفق.
                 </div>
-              )
-            ) : (
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-6 text-center text-xs text-slate-400">
-                لا يوجد ملف مرفق.
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
