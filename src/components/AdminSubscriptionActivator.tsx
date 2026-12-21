@@ -49,6 +49,15 @@ type ActivateResponse = {
 
 const SESSION_KEY = "sr_admin_secret_session";
 
+function normalizePlanId(raw?: string | null): PlanId {
+  const upper = (raw || "").trim().toUpperCase() as PlanId;
+  return PLAN_OPTIONS.some((p) => p.id === upper) ? upper : "1M";
+}
+
+function getPlanOption(planId: PlanId): PlanOption {
+  return PLAN_OPTIONS.find((p) => p.id === planId) ?? PLAN_OPTIONS[0];
+}
+
 function formatDateAr(iso?: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -86,20 +95,12 @@ export default function AdminSubscriptionActivator() {
   } | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resultData, setResultData] = useState<ActivateResponse | null>(null);
 
-  useEffect(() => {
-    try {
-      const saved = window.sessionStorage.getItem(SESSION_KEY);
-      if (saved) setAdminKey(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const fetchQueue = useCallback(async () => {
-    const secret = adminKey.trim();
+  const fetchQueueWithSecret = useCallback(async (secretInput?: string) => {
+    const secret = (secretInput ?? adminKey).trim();
     setQueueNotice(null);
     if (!secret) {
       setQueueNotice("أدخل مفتاح الأدمن أولاً لجلب الوصول المعلقة.");
@@ -140,6 +141,18 @@ export default function AdminSubscriptionActivator() {
     }
   }, [adminKey]);
 
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(SESSION_KEY);
+      if (saved) {
+        setAdminKey(saved);
+        void fetchQueueWithSecret(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, [fetchQueueWithSecret]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
@@ -148,6 +161,7 @@ export default function AdminSubscriptionActivator() {
       return (
         m.id.toLowerCase().includes(q) ||
         (m.storeName || "").toLowerCase().includes(q) ||
+        (m.storeSecret || "").toLowerCase().includes(q) ||
         ref.toLowerCase().includes(q)
       );
     });
@@ -156,14 +170,17 @@ export default function AdminSubscriptionActivator() {
   function pickItem(item: PendingMerchantItem) {
     setMerchantId(item.id);
     if (item.storeSecret) setStoreSecret(item.storeSecret);
-    const candidate = (item.latestPaymentProof?.planId || "").toUpperCase() as PlanId;
-    if (PLAN_OPTIONS.some((p) => p.id === candidate)) setPlanId(candidate);
+    setPlanId(normalizePlanId(item.latestPaymentProof?.planId));
     setErrorMsg(null);
     setResultData(null);
   }
 
-  async function handleActivate(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeActivation(params: {
+    targetMerchantId?: string;
+    targetStoreSecret?: string;
+    targetPlanId: PlanId;
+    rowId?: string;
+  }) {
     setErrorMsg(null);
     setResultData(null);
 
@@ -172,7 +189,10 @@ export default function AdminSubscriptionActivator() {
       setErrorMsg("أدخل مفتاح الأدمن السري.");
       return;
     }
-    if (!merchantId.trim() && !storeSecret.trim()) {
+
+    const cleanMerchantId = (params.targetMerchantId || "").trim();
+    const cleanSecret = (params.targetStoreSecret || "").trim();
+    if (!cleanMerchantId && !cleanSecret) {
       setErrorMsg("أدخل معرف التاجر أو مفتاح المتجر.");
       return;
     }
@@ -184,10 +204,14 @@ export default function AdminSubscriptionActivator() {
     }
 
     setSubmitting(true);
+    setActivatingId(params.rowId || cleanMerchantId || cleanSecret);
     try {
-      const payload: Record<string, string> = { planId, adminKey: secret };
-      if (merchantId.trim()) payload.merchantId = merchantId.trim();
-      if (storeSecret.trim()) payload.storeSecret = storeSecret.trim();
+      const payload: Record<string, string> = {
+        planId: params.targetPlanId,
+        adminKey: secret,
+      };
+      if (cleanMerchantId) payload.merchantId = cleanMerchantId;
+      if (cleanSecret) payload.storeSecret = cleanSecret;
 
       const res = await fetch("/api/admin/subscription/activate", {
         method: "POST",
@@ -205,18 +229,33 @@ export default function AdminSubscriptionActivator() {
       }
 
       setResultData(json);
+      setPlanId(params.targetPlanId);
+      setMerchantId(json.merchantId || cleanMerchantId);
+      if (cleanSecret) setStoreSecret(cleanSecret);
+
       setItems((prev) =>
         prev.filter(
           (m) =>
-            m.id !== (json.merchantId || merchantId.trim()) &&
-            (!storeSecret.trim() || m.storeSecret !== storeSecret.trim())
+            m.id !== (json.merchantId || cleanMerchantId) &&
+            (!cleanSecret || m.storeSecret !== cleanSecret)
         )
       );
+      await fetchQueueWithSecret(secret);
     } catch {
       setErrorMsg("حدث خطأ في الاتصال.");
     } finally {
       setSubmitting(false);
+      setActivatingId(null);
     }
+  }
+
+  async function handleActivate(e: React.FormEvent) {
+    e.preventDefault();
+    await executeActivation({
+      targetMerchantId: merchantId,
+      targetStoreSecret: storeSecret,
+      targetPlanId: planId,
+    });
   }
 
   return (
@@ -238,7 +277,7 @@ export default function AdminSubscriptionActivator() {
             </span>
             <button
               type="button"
-              onClick={() => void fetchQueue()}
+              onClick={() => void fetchQueueWithSecret()}
               disabled={loadingQueue}
               className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
             >
@@ -390,6 +429,10 @@ export default function AdminSubscriptionActivator() {
                 {filteredItems.map((item) => {
                   const proof = item.latestPaymentProof;
                   const selected = merchantId.trim() === item.id;
+                  const chosenPlanId = normalizePlanId(proof?.planId);
+                  const chosenPlan = getPlanOption(chosenPlanId);
+                  const isRowActivating = activatingId === item.id;
+
                   return (
                     <div
                       key={item.id}
@@ -400,7 +443,7 @@ export default function AdminSubscriptionActivator() {
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
+                        <div className="space-y-0.5">
                           <div className="text-sm font-bold text-white">
                             {item.storeName || item.id}
                           </div>
@@ -409,7 +452,11 @@ export default function AdminSubscriptionActivator() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300">
+                            الباقة: {chosenPlan.label} ({chosenPlan.id})
+                          </span>
+
                           {proof?.proofUrl && (
                             <button
                               type="button"
@@ -424,29 +471,48 @@ export default function AdminSubscriptionActivator() {
                               معاينة
                             </button>
                           )}
+
                           <button
                             type="button"
                             onClick={() => pickItem(item)}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
                           >
-                            اختيار
+                            تحديد
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() =>
+                              void executeActivation({
+                                targetMerchantId: item.id,
+                                targetStoreSecret: item.storeSecret || undefined,
+                                targetPlanId: chosenPlanId,
+                                rowId: item.id,
+                              })
+                            }
+                            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            {isRowActivating ? "جاري التفعيل..." : "تفعيل"}
                           </button>
                         </div>
                       </div>
 
                       {proof && (
                         <div className="mt-3 flex flex-wrap gap-4 border-t border-slate-800/80 pt-2.5 text-xs text-slate-300">
-                          <span>الباقة: <strong>{proof.planId || "—"}</strong></span>
                           <span>
                             المبلغ:{" "}
                             <strong className="text-emerald-300">
                               {typeof proof.amountDzd === "number"
                                 ? `${proof.amountDzd.toLocaleString("ar-DZ")} دج`
-                                : "—"}
+                                : `${chosenPlan.priceDzd.toLocaleString("ar-DZ")} دج`}
                             </strong>
                           </span>
                           <span>
-                            المرجع: <strong className="font-mono">{proof.paymentReference || "—"}</strong>
+                            المرجع:{" "}
+                            <strong className="font-mono">
+                              {proof.paymentReference || "—"}
+                            </strong>
                           </span>
                           <span className="text-slate-400">
                             {formatDateAr(proof.submittedAt)}
