@@ -87,6 +87,7 @@ async function findMerchantToActivate(body: Record<string, unknown>) {
 
   const selectFields = {
     id: true,
+    storeSecret: true,
     storeName: true,
     email: true,
     phone: true,
@@ -106,7 +107,7 @@ async function findMerchantToActivate(body: Record<string, unknown>) {
 
   if (storeSecret) {
     const bySecret = candidates.find((m) => {
-      if (m.id === storeSecret || m.storeName === storeSecret) return true;
+      if (m.storeSecret === storeSecret || m.id === storeSecret || m.storeName === storeSecret) return true;
       const cfg = asRecord(m.carrierConfigs);
       const settings = asRecord(cfg.storeSettings);
       return cfg.storeSecret === storeSecret || settings.storeSecret === storeSecret;
