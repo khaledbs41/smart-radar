@@ -1,12 +1,14 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useState } from "react";
 import { loadStoreSession, buildStoreHeaders } from "@/lib/store-session";
 
 export type PaymentInfo = {
   recipientName?: string;
+  ccpName?: string;
   ccpAccount?: string;
   ripAccount?: string;
+  ripNumber?: string;
   bankLabel?: string;
 };
 
@@ -74,7 +76,9 @@ export default function MerchantSubscriptionView({
     setMessage(null);
 
     if (!receiptFile && !referenceCode.trim()) {
-      setError("يرجى إدخال رقم المرجع أو اختيار صورة/ملف وصل الإيداع أولاً.");
+      setError(
+        "يرجى إدخال رقم المرجع أو اختيار صورة/ملف وصل الإيداع أولاً."
+      );
       return;
     }
 
@@ -151,7 +155,7 @@ export default function MerchantSubscriptionView({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(
-          data?.error || "بوابة الدفع الإلكتروني غير مفعلة بعد على الخادم."
+          data?.error || "بوابة الدفع الإلكتروني غير مفعّلة بعد على الخادم."
         );
         return;
       }
@@ -168,6 +172,12 @@ export default function MerchantSubscriptionView({
       setSubmitting(false);
     }
   }
+
+  const displayName =
+    paymentInfo?.recipientName || paymentInfo?.ccpName || "غير مسجل";
+  const displayCcp = paymentInfo?.ccpAccount || "غير مسجل";
+  const displayRip =
+    paymentInfo?.ripAccount || paymentInfo?.ripNumber || "غير مسجل";
 
   return (
     <div
@@ -198,22 +208,13 @@ export default function MerchantSubscriptionView({
           معلومات الحساب المسجلة للتحويل
         </div>
         <div className="text-slate-600">
-          الاسم:{" "}
-          <strong className="text-slate-900">
-            {paymentInfo?.recipientName || "غير مسجل"}
-          </strong>
+          الاسم: <strong className="text-slate-900">{displayName}</strong>
         </div>
         <div className="text-slate-600">
-          CCP:{" "}
-          <strong className="text-slate-900">
-            {paymentInfo?.ccpAccount || "غير مسجل"}
-          </strong>
+          CCP: <strong className="text-slate-900">{displayCcp}</strong>
         </div>
         <div className="text-slate-600">
-          RIP / الحساب:{" "}
-          <strong className="text-slate-900">
-            {paymentInfo?.ripAccount || "غير مسجل"}
-          </strong>
+          RIP / الحساب: <strong className="text-slate-900">{displayRip}</strong>
         </div>
         {paymentInfo?.bankLabel ? (
           <div className="text-slate-600">
