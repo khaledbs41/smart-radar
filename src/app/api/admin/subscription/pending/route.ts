@@ -1,10 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
   Pragma: "no-cache",
   Expires: "0",
+};
+
+type MerchantRow = {
+  id: string;
+  storeName: string | null;
+  email: string | null;
+  phone: string | null;
+  storeSecret: string | null;
+  subscriptionStatus: string | null;
+  carrierConfigs: unknown;
+  updatedAt: Date | string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -21,6 +34,7 @@ function toStr(value: unknown): string {
 function extractAdminKey(req: NextRequest): string {
   return (
     req.headers.get("x-admin-secret")?.trim() ||
+    req.headers.get("x-admin-key")?.trim() ||
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ||
     req.nextUrl.searchParams.get("adminKey")?.trim() ||
     ""
@@ -28,16 +42,15 @@ function extractAdminKey(req: NextRequest): string {
 }
 
 function isAdminAuthorized(req: NextRequest): boolean {
-  const configured =
-    process.env.ADMIN_SECRET?.trim() ||
-    process.env.SUBSCRIPTION_ADMIN_SECRET?.trim() ||
-    "";
-  const provided = extractAdminKey(req);
+  const expectedKeys = [
+    process.env.ADMIN_SECRET_KEY?.trim(),
+    process.env.ADMIN_SECRET?.trim(),
+    process.env.SUBSCRIPTION_ADMIN_SECRET?.trim(),
+  ].filter((v): v is string => Boolean(v));
 
-  if (!configured) {
-    return provided.length > 0;
-  }
-  return provided === configured;
+  const provided = extractAdminKey(req);
+  if (!expectedKeys.length) return provided.length > 0;
+  return expectedKeys.includes(provided);
 }
 
 export async function GET(req: NextRequest) {
@@ -51,19 +64,19 @@ export async function GET(req: NextRequest) {
 
     const query = toStr(req.nextUrl.searchParams.get("q")).toLowerCase();
 
-    const merchants = await prisma.merchant.findMany({
-      orderBy: { updatedAt: "desc" },
-      select: {
-        id: true,
-        storeName: true,
-        email: true,
-        phone: true,
-        storeSecret: true,
-        subscriptionStatus: true,
-        carrierConfigs: true,
-        updatedAt: true,
-      },
-    });
+    const merchants = await prisma.$queryRaw<MerchantRow[]>`
+      SELECT
+        "id",
+        "storeName",
+        "email",
+        "phone",
+        "storeSecret"::text AS "storeSecret",
+        "subscriptionStatus"::text AS "subscriptionStatus",
+        "carrierConfigs",
+        "updatedAt"
+      FROM "Merchant"
+      ORDER BY "updatedAt" DESC
+    `;
 
     const items = merchants
       .map((m) => {
@@ -73,7 +86,8 @@ export async function GET(req: NextRequest) {
         const proofStatusUpper = String(proofRaw.status || "").toUpperCase();
 
         const isPending =
-          statusUpper === "PENDING_REVIEW" || proofStatusUpper === "PENDING_REVIEW";
+          statusUpper === "PENDING_REVIEW" ||
+          proofStatusUpper === "PENDING_REVIEW";
 
         if (!isPending) return null;
 
@@ -82,16 +96,26 @@ export async function GET(req: NextRequest) {
             ? proofRaw.amountDzd
             : Number(proofRaw.amountDzd);
 
+        const updatedIso =
+          m.updatedAt instanceof Date
+            ? m.updatedAt.toISOString()
+            : new Date(String(m.updatedAt || Date.now())).toISOString();
+
         const latestPaymentProof = {
-          planId: toStr(proofRaw.planId) || toStr(cfg.subscriptionPlanId) || null,
-          amountDzd: Number.isFinite(amountNum) && amountNum > 0 ? amountNum : null,
+          planId:
+            toStr(proofRaw.planId) ||
+            toStr(cfg.subscriptionPlanId) ||
+            toStr(cfg.planId) ||
+            null,
+          amountDzd:
+            Number.isFinite(amountNum) && amountNum > 0 ? amountNum : null,
           paymentMethod: toStr(proofRaw.paymentMethod) || "CCP",
           paymentReference:
             toStr(proofRaw.paymentReference) || "UPLOADED_RECEIPT",
           proofUrl: toStr(proofRaw.proofUrl) || null,
           proofFileName: toStr(proofRaw.proofFileName) || null,
           status: proofStatusUpper || "PENDING_REVIEW",
-          submittedAt: toStr(proofRaw.submittedAt) || m.updatedAt.toISOString(),
+          submittedAt: toStr(proofRaw.submittedAt) || updatedIso,
         };
 
         return {
@@ -100,7 +124,7 @@ export async function GET(req: NextRequest) {
           storeName: m.storeName,
           email: m.email,
           phone: m.phone,
-          storeSecret: m.storeSecret,
+          storeSecret: toStr(m.storeSecret) || null,
           subscriptionStatus: m.subscriptionStatus,
           trialEndsAt: toStr(cfg.trialEndsAt) || null,
           subscriptionEndsAt: toStr(cfg.subscriptionEndsAt) || null,
