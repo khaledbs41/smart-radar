@@ -100,13 +100,6 @@ function formatDateLabel(raw?: string | null, fallback = "—"): string {
   });
 }
 
-function isPdfFileOrUrl(file: File | null, url: string | null): boolean {
-  if (file?.type === "application/pdf") return true;
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  return lower.startsWith("data:application/pdf") || lower.endsWith(".pdf");
-}
-
 export default function MerchantSubscriptionView({
   status = "ACTIVE",
   planId = "1M",
@@ -143,8 +136,6 @@ export default function MerchantSubscriptionView({
   const [notes, setNotes] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
-  const [proofZoom, setProofZoom] = useState<number>(1);
-  const [proofRotation, setProofRotation] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -207,15 +198,11 @@ export default function MerchantSubscriptionView({
   useEffect(() => {
     if (!proofFile) {
       setProofPreviewUrl(null);
-      setProofZoom(1);
-      setProofRotation(0);
       return;
     }
 
     const objectUrl = URL.createObjectURL(proofFile);
     setProofPreviewUrl(objectUrl);
-    setProofZoom(1);
-    setProofRotation(0);
 
     return () => {
       URL.revokeObjectURL(objectUrl);
@@ -353,8 +340,6 @@ export default function MerchantSubscriptionView({
       setSubmitting(false);
     }
   }
-
-  const isPdfPreview = isPdfFileOrUrl(proofFile, proofPreviewUrl);
 
   return (
     <section
@@ -576,7 +561,7 @@ export default function MerchantSubscriptionView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <form
             onSubmit={(e) => void handleSubmitProof(e)}
-            className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl border border-white/15 bg-[#0b1220] p-6 text-slate-100 shadow-2xl"
+            className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl border border-white/15 bg-[#0b1220] p-6 text-slate-100 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>
@@ -636,84 +621,8 @@ export default function MerchantSubscriptionView({
             </div>
 
             {proofPreviewUrl && (
-              <div className="space-y-2.5 rounded-2xl border border-white/10 bg-black/40 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-emerald-300">
-                    معاينة الوصل: {proofFile?.name || "ملف مرفق"}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {!isPdfPreview && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setProofZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
-                          }
-                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-bold hover:bg-white/15"
-                          title="تصغير"
-                        >
-                          -
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProofZoom(1);
-                            setProofRotation(0);
-                          }}
-                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-xs font-bold hover:bg-white/15"
-                          title="إعادة ضبط"
-                        >
-                          {Math.round(proofZoom * 100)}%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setProofZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))
-                          }
-                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-bold hover:bg-white/15"
-                          title="تكبير"
-                        >
-                          +
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setProofRotation((r) => (r + 90) % 360)}
-                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-bold hover:bg-white/15"
-                          title="تدوير"
-                        >
-                          تدوير
-                        </button>
-                      </>
-                    )}
-                    <a
-                      href={proofPreviewUrl}
-                      download={proofFile?.name || "payment-proof"}
-                      className="rounded-lg bg-emerald-500 px-3 py-1 text-xs font-black text-slate-950 hover:brightness-110"
-                    >
-                      تحميل الوصل
-                    </a>
-                  </div>
-                </div>
-
-                <div className="flex max-h-80 items-center justify-center overflow-auto rounded-xl border border-white/10 bg-[#050911] p-3">
-                  {isPdfPreview ? (
-                    <iframe
-                      src={proofPreviewUrl}
-                      title="معاينة ملف PDF"
-                      className="h-72 w-full rounded-lg bg-white"
-                    />
-                  ) : (
-                    <img
-                      src={proofPreviewUrl}
-                      alt="معاينة وصل الدفع"
-                      style={{
-                        transform: `scale(${proofZoom}) rotate(${proofRotation}deg)`,
-                        transformOrigin: "center center",
-                      }}
-                      className="max-h-64 max-w-full rounded-lg object-contain transition-transform duration-150 select-none"
-                    />
-                  )}
-                </div>
+              <div className="rounded-xl border border-white/10 bg-black/40 p-2.5 text-xs text-slate-300">
+                الملف المحدد: <strong className="text-emerald-300">{proofFile?.name || "ملف مرفق"}</strong>
               </div>
             )}
 
