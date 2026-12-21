@@ -30,6 +30,15 @@ const PLANS = [
   { id: "1Y", label: "سنة كاملة", priceDzd: 22000 },
 ];
 
+function hasAnyPaymentValue(info?: PaymentInfo | null): boolean {
+  if (!info) return false;
+  return Boolean(
+    (info.recipientName || info.ccpName || "").trim() ||
+      (info.ccpAccount || "").trim() ||
+      (info.ripAccount || info.ripNumber || "").trim()
+  );
+}
+
 export default function MerchantSubscriptionView({
   storeSecret,
   merchantId,
@@ -46,6 +55,9 @@ export default function MerchantSubscriptionView({
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fetchedPaymentInfo, setFetchedPaymentInfo] =
+    useState<PaymentInfo | null>(null);
+  const [fetchedStatus, setFetchedStatus] = useState<string | null>(null);
   const [sessionState, setSessionState] = useState<{
     storeSecret: string;
     merchantId: string;
@@ -69,6 +81,84 @@ export default function MerchantSubscriptionView({
     sessionState.merchantId ||
     ""
   ).trim();
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadSubscriptionInfo() {
+      try {
+        const headers = buildStoreHeaders({
+          storeSecret: effectiveSecret,
+          merchantId: effectiveMerchantId,
+        });
+
+        const params = new URLSearchParams();
+        if (effectiveSecret) params.set("storeSecret", effectiveSecret);
+        if (effectiveMerchantId) params.set("merchantId", effectiveMerchantId);
+
+        const url = params.toString()
+          ? `/api/subscription?${params.toString()}`
+          : "/api/subscription";
+
+        const res = await fetch(url, {
+          headers,
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+
+        const data = await res.json().catch(() => null);
+        if (!active || !data) return;
+
+        const root = data?.data || data;
+        const rawInfo = (root?.paymentInfo || data?.paymentInfo || null) as
+          | Record<string, unknown>
+          | null;
+
+        if (rawInfo) {
+          setFetchedPaymentInfo({
+            recipientName:
+              typeof rawInfo.recipientName === "string"
+                ? rawInfo.recipientName
+                : undefined,
+            ccpName:
+              typeof rawInfo.ccpName === "string" ? rawInfo.ccpName : undefined,
+            ccpAccount:
+              typeof rawInfo.ccpAccount === "string"
+                ? rawInfo.ccpAccount
+                : undefined,
+            ripAccount:
+              typeof rawInfo.ripAccount === "string"
+                ? rawInfo.ripAccount
+                : undefined,
+            ripNumber:
+              typeof rawInfo.ripNumber === "string"
+                ? rawInfo.ripNumber
+                : undefined,
+            bankLabel:
+              typeof rawInfo.bankLabel === "string"
+                ? rawInfo.bankLabel
+                : undefined,
+          });
+        }
+
+        const nextStatus =
+          (typeof root?.subscriptionStatus === "string" &&
+            root.subscriptionStatus) ||
+          (typeof root?.status === "string" && root.status) ||
+          (typeof data?.subscriptionStatus === "string" &&
+            data.subscriptionStatus) ||
+          null;
+        if (nextStatus) setFetchedStatus(nextStatus);
+      } catch {
+        // ignore network fallback errors
+      }
+    }
+
+    void loadSubscriptionInfo();
+    return () => {
+      active = false;
+    };
+  }, [effectiveSecret, effectiveMerchantId]);
 
   async function handleSubmitCcpProof(e: React.FormEvent) {
     e.preventDefault();
@@ -116,6 +206,7 @@ export default function MerchantSubscriptionView({
       setMessage(
         "تم رفع الوصل بنجاح، اشتراكك الآن قيد المراجعة (PENDING_REVIEW)."
       );
+      setFetchedStatus("PENDING_REVIEW");
       setReceiptFile(null);
       setReferenceCode("");
       onSubmitted?.();
@@ -173,11 +264,20 @@ export default function MerchantSubscriptionView({
     }
   }
 
+  const effectivePaymentInfo = hasAnyPaymentValue(paymentInfo)
+    ? paymentInfo
+    : fetchedPaymentInfo;
+
   const displayName =
-    paymentInfo?.recipientName || paymentInfo?.ccpName || "غير مسجل";
-  const displayCcp = paymentInfo?.ccpAccount || "غير مسجل";
+    effectivePaymentInfo?.recipientName ||
+    effectivePaymentInfo?.ccpName ||
+    "غير مسجل";
+  const displayCcp = effectivePaymentInfo?.ccpAccount || "غير مسجل";
   const displayRip =
-    paymentInfo?.ripAccount || paymentInfo?.ripNumber || "غير مسجل";
+    effectivePaymentInfo?.ripAccount ||
+    effectivePaymentInfo?.ripNumber ||
+    "غير مسجل";
+  const displayStatus = fetchedStatus || currentStatus || "TRIAL";
 
   return (
     <div
@@ -190,7 +290,7 @@ export default function MerchantSubscriptionView({
             إدارة الباقة والتجديد
           </h2>
           <p className="text-xs text-slate-500">
-            الحالة الحالية: <strong>{currentStatus || "TRIAL"}</strong>
+            الحالة الحالية: <strong>{displayStatus}</strong>
           </p>
         </div>
 
@@ -216,10 +316,12 @@ export default function MerchantSubscriptionView({
         <div className="text-slate-600">
           RIP / الحساب: <strong className="text-slate-900">{displayRip}</strong>
         </div>
-        {paymentInfo?.bankLabel ? (
+        {effectivePaymentInfo?.bankLabel ? (
           <div className="text-slate-600">
             ملاحظة:{" "}
-            <strong className="text-slate-900">{paymentInfo.bankLabel}</strong>
+            <strong className="text-slate-900">
+              {effectivePaymentInfo.bankLabel}
+            </strong>
           </div>
         ) : null}
       </div>
