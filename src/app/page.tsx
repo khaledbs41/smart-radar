@@ -1855,7 +1855,15 @@ const isDestructive =
     return okS && okR && okSt && okC && okW && okRep;
   });
 const [recentlyMovedIds, setRecentlyMovedIds] = useState<string[]>([]);
+const moveTimersRef = React.useRef(new Map<string, number>());
 
+useEffect(() => {
+  const timers = moveTimersRef.current;
+  return () => {
+    timers.forEach((timerId: number) => window.clearTimeout(timerId));
+    timers.clear();
+  };
+}, []);
   const filteredIds = useMemo(
     () => new Set(filtered.map((order) => order.id)),
     [filtered]
