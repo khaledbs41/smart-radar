@@ -575,6 +575,8 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const activeStoreName = useMemo(() => {
     if (typeof window === "undefined") return undefined;
     try {
+      const directName = localStorage.getItem("smart_radar_store_name");
+      if (directName?.trim()) return directName.trim();
       const raw = localStorage.getItem("smart_radar_merchant_session");
       if (raw) {
         const parsed = JSON.parse(raw) as { storeName?: string; name?: string };
@@ -1270,7 +1272,8 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const netSpreadDzd = deliveredDzd - returnedDzd;
   const estReturnShipLossDzd = returnedOrders.length * returnShipFeeDzd;
   const shownDzd = filtered.reduce((s, o) => s + o.totalAmountDzd, 0);
-  const showLegacyOverview = activeNav === "sales" || activeNav === "settings";
+  const showLegacyOverview = activeNav === "sales";
+  const showDetailedStats = activeNav === "stats" || activeNav === "deliveries";
 
   return (
     <div dir={lang === "ar" ? "rtl" : "ltr"} className="min-h-screen">
@@ -1329,13 +1332,13 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
             ) : showMerchantSettings ? (
               <MerchantSettingsPanel initialSecret={webhookSecret || initialStoreSecret} lang={lang} />
             ) : (
-            <CodAnalyticsRow
-  lang={lang}
-  orders={filtered.map((order) => ({
-    ...order,
-    wilayaCode: String(order.wilayaCode),
-  }))}
-/>
+              <CodAnalyticsRow
+                lang={lang}
+                orders={filtered.map((order) => ({
+                  ...order,
+                  wilayaCode: String(order.wilayaCode),
+                }))}
+              />
             )}
 
             {showLegacyOverview && !showSubscriptionView && !showMerchantSettings && (
@@ -1489,7 +1492,7 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
               </div>
             )}
 
-            {carrierStats.length > 0 && (
+            {showDetailedStats && carrierStats.length > 0 && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-xl bg-[#11141b] border border-slate-800 p-4 space-y-3">
                   <div className="text-sm font-semibold text-white">{t.carrierPerf}</div>
