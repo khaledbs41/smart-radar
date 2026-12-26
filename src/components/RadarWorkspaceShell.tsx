@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 export type WorkspaceNavKey =
   | "dashboard"
@@ -23,6 +23,7 @@ export type RadarWorkspaceShellProps = {
   onToggleLang?: () => void;
   activeNav: WorkspaceNavKey;
   onSelectNav: (key: WorkspaceNavKey) => void;
+  onBackToDashboard?: () => void;
   period: WorkspacePeriodKey;
   onChangePeriod: (period: WorkspacePeriodKey) => void;
   onOpenFilter?: () => void;
@@ -64,6 +65,7 @@ export default function RadarWorkspaceShell({
   onToggleLang,
   activeNav,
   onSelectNav,
+  onBackToDashboard,
   period,
   onChangePeriod,
   onOpenFilter,
@@ -77,7 +79,30 @@ export default function RadarWorkspaceShell({
   children,
 }: RadarWorkspaceShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isAr = lang === "ar";
+  const isSubView = activeNav !== "dashboard";
+
+  useEffect(() => {
+    if (!onSearchChange) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onSearchChange]);
+
+  const handleReturnDashboard = () => {
+    if (onBackToDashboard) {
+      onBackToDashboard();
+    } else {
+      onSelectNav("dashboard");
+    }
+    setSidebarOpen(false);
+  };
 
   return (
     <div
@@ -124,7 +149,7 @@ export default function RadarWorkspaceShell({
                 }}
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition ${
                   active
-                    ? "border-r-2 border-emerald-400 bg-[#1a212e] text-white"
+                    ? `${isAr ? "border-r-2" : "border-l-2"} border-emerald-400 bg-[#1a212e] text-white`
                     : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-100"
                 }`}
               >
@@ -155,7 +180,10 @@ export default function RadarWorkspaceShell({
           </div>
           <button
             type="button"
-            onClick={() => onSelectNav("subscription")}
+            onClick={() => {
+              onSelectNav("subscription");
+              setSidebarOpen(false);
+            }}
             className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-[#161b25] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-slate-700"
           >
             <span className="truncate">
@@ -197,9 +225,20 @@ export default function RadarWorkspaceShell({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {isSubView && (
+                <button
+                  type="button"
+                  onClick={handleReturnDashboard}
+                  className="shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  {isAr ? "← العودة للوحة" : "← Retour"}
+                </button>
+              )}
+
               {onSearchChange && (
                 <div className="relative hidden md:block">
                   <input
+                    ref={searchInputRef}
                     type="search"
                     value={searchQuery ?? ""}
                     onChange={(e) => onSearchChange(e.target.value)}
@@ -208,9 +247,15 @@ export default function RadarWorkspaceShell({
                         ? "ابحث عن طلب، زبون، أو رقم تتبع..."
                         : "Rechercher..."
                     }
-                    className="w-60 rounded-lg border border-slate-700/90 bg-[#151a24] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none xl:w-72"
+                    className={`w-60 rounded-lg border border-slate-700/90 bg-[#151a24] py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none xl:w-72 ${
+                      isAr ? "pl-11 pr-3" : "pl-3 pr-11"
+                    }`}
                   />
-                  <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                  <span
+                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400 ${
+                      isAr ? "left-2" : "right-2"
+                    }`}
+                  >
                     ⌘K
                   </span>
                 </div>
