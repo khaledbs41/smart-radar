@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 
 export type KanbanOrderStatus =
   | "PENDING_CONFIRMATION"
@@ -67,13 +67,34 @@ const COLS: Array<{
 interface Props {
   lang: "ar" | "fr";
   orders: KanbanOrderItem[];
+  updatingOrderId?: string | null;
   onStatusChange: (
     orderId: string,
     nextStatus: KanbanOrderStatus
   ) => void | Promise<void>;
 }
 
-export function OrdersKanbanBoard({ lang, orders, onStatusChange }: Props) {
+export function OrdersKanbanBoard({
+  lang,
+  orders,
+  updatingOrderId = null,
+  onStatusChange,
+}: Props) {
+  const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<KanbanOrderStatus | null>(null);
+
+  const triggerStatusChange = (orderId: string, nextStatus: KanbanOrderStatus) => {
+    if (updatingOrderId) return;
+    const current = orders.find((o) => o.id === orderId);
+    if (!current || current.status === nextStatus) return;
+
+    try {
+      void onStatusChange(orderId, nextStatus);
+    } catch {
+      // handled by caller
+    }
+  };
+
   return (
     <div
       dir={lang === "ar" ? "rtl" : "ltr"}
@@ -85,11 +106,34 @@ export function OrdersKanbanBoard({ lang, orders, onStatusChange }: Props) {
           (sum, o) => sum + (Number(o.totalAmountDzd) || 0),
           0
         );
+        const isDropTarget = dragOverCol === col.key && !updatingOrderId;
 
         return (
           <section
             key={col.key}
-            className="rounded-xl bg-slate-900/90 border border-slate-800 min-h-[360px] flex flex-col"
+            onDragOver={(e) => {
+              if (updatingOrderId) return;
+              e.preventDefault();
+              if (dragOverCol !== col.key) setDragOverCol(col.key);
+            }}
+            onDragLeave={() => {
+              if (dragOverCol === col.key) setDragOverCol(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const droppedId =
+                e.dataTransfer.getData("text/plain") || draggedOrderId;
+              setDragOverCol(null);
+              setDraggedOrderId(null);
+              if (droppedId) {
+                triggerStatusChange(droppedId, col.key);
+              }
+            }}
+            className={`rounded-xl bg-slate-900/90 border min-h-[360px] flex flex-col transition ${
+              isDropTarget
+                ? "border-indigo-400 ring-2 ring-indigo-500/30"
+                : "border-slate-800"
+            }`}
           >
             <header className="px-3 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 sticky top-0 bg-slate-900 rounded-t-xl z-10">
               <span className="text-xs font-extrabold text-white truncate">
@@ -114,62 +158,97 @@ export function OrdersKanbanBoard({ lang, orders, onStatusChange }: Props) {
                     : "Aucune commande"}
                 </div>
               ) : (
-                colOrders.map((order) => (
-                  <article
-                    key={order.id}
-                    className="rounded-lg bg-slate-950 border border-slate-800 p-2.5 space-y-2 hover:border-indigo-500/50 transition"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {order.customerName}
-                        </div>
-                        <div
-                          className="text-[11px] text-slate-400"
-                          dir="ltr"
-                        >
-                          {order.customerPhone}
-                        </div>
-                      </div>
-                      <div className="text-xs font-extrabold text-emerald-400 whitespace-nowrap tabular-nums">
-                        {(Number(order.totalAmountDzd) || 0).toLocaleString(
-                          "en-US"
-                        )}
-                      </div>
-                    </div>
+                colOrders.map((order) => {
+                  const isUpdating = updatingOrderId === order.id;
+                  const isAnyUpdating = Boolean(updatingOrderId);
+                  const isDragging = draggedOrderId === order.id;
 
-                    <div className="text-[11px] text-slate-300 truncate">
-                      {order.productSummary || "-"}
-                    </div>
-                    <div className="text-[11px] text-slate-400 truncate">
-                      {order.wilaya || "-"}
-                    </div>
-
-                    <select
-                      aria-label={
-                        lang === "ar"
-                          ? "\u062a\u063a\u064a\u064a\u0631 \u062d\u0627\u0644\u0629 \u0627\u0644\u0637\u0644\u0628"
-                          : "Changer le statut"
-                      }
-                      value={order.status}
-                      onChange={(e) => {
-                        const nextStatus = e.target.value as KanbanOrderStatus;
-                        try {
-                          void onStatusChange(order.id, nextStatus);
-                        } catch {
-                          // handled by caller
+                  return (
+                    <article
+                      key={order.id}
+                      draggable={!isAnyUpdating}
+                      onDragStart={(e) => {
+                        if (isAnyUpdating) {
+                          e.preventDefault();
+                          return;
                         }
+                        setDraggedOrderId(order.id);
+                        e.dataTransfer.setData("text/plain", order.id);
+                        e.dataTransfer.effectAllowed = "move";
                       }}
-                      className="w-full rounded-md bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] text-white focus:outline-none focus:border-indigo-500"
+                      onDragEnd={() => {
+                        setDraggedOrderId(null);
+                        setDragOverCol(null);
+                      }}
+                      aria-busy={isUpdating}
+                      className={`rounded-lg bg-slate-950 border p-2.5 space-y-2 transition ${
+                        isUpdating
+                          ? "border-indigo-500/60 opacity-70 pointer-events-none"
+                          : isAnyUpdating
+                          ? "border-slate-800 opacity-80"
+                          : "border-slate-800 hover:border-indigo-500/50 cursor-grab active:cursor-grabbing"
+                      } ${isDragging ? "ring-2 ring-indigo-500/40" : ""}`}
                     >
-                      {COLS.map((opt) => (
-                        <option key={opt.key} value={opt.key}>
-                          {lang === "ar" ? opt.ar : opt.fr}
-                        </option>
-                      ))}
-                    </select>
-                  </article>
-                ))
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            {order.customerName}
+                          </div>
+                          <div
+                            className="text-[11px] text-slate-400"
+                            dir="ltr"
+                          >
+                            {order.customerPhone}
+                          </div>
+                        </div>
+                        <div className="text-xs font-extrabold text-emerald-400 whitespace-nowrap tabular-nums">
+                          {(Number(order.totalAmountDzd) || 0).toLocaleString(
+                            "en-US"
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-slate-300 truncate">
+                        {order.productSummary || "-"}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {order.wilaya || "-"}
+                      </div>
+
+                      {isUpdating && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-indigo-300 font-semibold">
+                          <span className="inline-block h-3 w-3 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
+                          <span>
+                            {lang === "ar"
+                              ? "\u062c\u0627\u0631\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b..."
+                              : "Mise à jour..."}
+                          </span>
+                        </div>
+                      )}
+
+                      <select
+                        aria-label={
+                          lang === "ar"
+                            ? "\u062a\u063a\u064a\u064a\u0631 \u062d\u0627\u0644\u0629 \u0627\u0644\u0637\u0644\u0628"
+                            : "Changer le statut"
+                        }
+                        disabled={isAnyUpdating}
+                        value={order.status}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as KanbanOrderStatus;
+                          triggerStatusChange(order.id, nextStatus);
+                        }}
+                        className="w-full rounded-md bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] text-white focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        {COLS.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {lang === "ar" ? opt.ar : opt.fr}
+                          </option>
+                        ))}
+                      </select>
+                    </article>
+                  );
+                })
               )}
             </div>
           </section>

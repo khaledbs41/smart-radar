@@ -11,6 +11,7 @@ import React, {
   FormEvent,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -1832,7 +1833,22 @@ const handleKanbanStatusChange = useCallback(
     const okRep = !repeatOnly || hist.isRepeat || hist.prevReturns > 0;
     return okS && okR && okSt && okC && okW && okRep;
   });
+const [recentlyMovedIds, setRecentlyMovedIds] = useState<string[]>([]);
 
+  const filteredIds = useMemo(
+    () => new Set(filtered.map((order) => order.id)),
+    [filtered]
+  );
+
+  const boardOrders = useMemo(() => {
+    const recentSet = new Set(recentlyMovedIds);
+    return periodOrders.filter(
+      (order) =>
+        filteredIds.has(order.id) ||
+        order.id === updatingId ||
+        recentSet.has(order.id)
+    );
+  }, [periodOrders, filteredIds, updatingId, recentlyMovedIds]);
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((o) => selectedIds.includes(o.id));
 
@@ -2888,18 +2904,14 @@ const handleKanbanStatusChange = useCallback(
                 </div>
 
                 {ordersViewMode === "board" ? (
-                  <OrdersKanbanBoard
-                    lang={lang}
-                    orders={periodOrders}
-                    onStatusChange={(orderId, nextStatus: KanbanOrderStatus) => {
-                      setOrders((prev) =>
-                        prev.map((item) =>
-                          item.id === orderId ? { ...item, status: nextStatus } : item
-                        )
-                      );
-                      void handleStatusChange(orderId, nextStatus);
-                    }}
-                  />
+                 <OrdersKanbanBoard
+                lang={lang}
+                orders={boardOrders}
+                updatingOrderId={updatingId}
+                onStatusChange={(orderId, nextStatus: KanbanOrderStatus) => {
+                  void handleKanbanStatusChange(orderId, nextStatus);
+                }}
+              />
                 ) : (
                   <div className="overflow-x-auto rounded-xl bg-slate-900 border border-slate-800">
                     <table className="w-full text-sm">
