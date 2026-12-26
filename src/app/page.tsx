@@ -1,4 +1,5 @@
 ﻿"use client";
+import WorkspaceSectionRouter from "@/components/WorkspaceSectionRouter";
 import CodAnalyticsRow from "@/components/CodAnalyticsRow";
 import RadarWorkspaceShell, {
   type WorkspaceNavKey,
@@ -1306,14 +1307,15 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
           onToggleLang={switchLang}
           activeNav={activeNav}
           onSelectNav={handleSelectWorkspaceNav}
+          onBackToDashboard={() => setActiveNav("dashboard")}
           period={period}
           onChangePeriod={setPeriod}
           ordersCount={orders.length}
           searchQuery={searchTerm}
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
-          storeName={activeStoreName}
-          managerName={activeStoreName ? (lang === "ar" ? "مدير المتجر" : "Gérant" ) : undefined}
+         managerName={activeStoreName ? (lang === "ar" ? "أحمد محمد" : "Ahmed") : undefined}
+         
           onOpenFilter={() => setShowManualOrderForm((v) => !v)}
           subscriptionSlot={
             <SubscriptionStatusBar
