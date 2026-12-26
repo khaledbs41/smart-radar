@@ -49,7 +49,6 @@ const NAV_ITEMS: Array<{
   { key: "sales", ar: "الأرباح والمالية", fr: "Ventes" },
   { key: "performance", ar: "الأتمتة والذكاء", fr: "Performance" },
   { key: "settings", ar: "الإعدادات", fr: "Paramètres" },
-  { key: "subscription", ar: "الباقة والتجديد", fr: "Abonnement" },
 ];
 
 const PERIODS: Array<{ key: WorkspacePeriodKey; ar: string; fr: string }> = [
@@ -83,10 +82,10 @@ export default function RadarWorkspaceShell({
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
-      className="flex min-h-screen bg-[#0b0e13] text-slate-100"
+      className="flex min-h-screen bg-[#0c0f14] text-slate-100"
     >
       <aside
-        className={`fixed inset-y-0 z-40 flex h-screen w-60 flex-col border-slate-800/80 bg-[#10141c] transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${
+        className={`fixed inset-y-0 z-40 flex h-screen w-56 flex-col border-slate-800/80 bg-[#11151d] transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${
           isAr ? "right-0 border-l" : "left-0 border-r"
         } ${
           sidebarOpen
@@ -96,24 +95,23 @@ export default function RadarWorkspaceShell({
               : "-translate-x-full"
         }`}
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-3.5">
           <div className="min-w-0">
-            <div className="truncate text-base font-extrabold text-white">
+            <div className="truncate text-sm font-extrabold text-white">
               {brandName}
             </div>
-            <div className="text-[11px] text-slate-400">COD</div>
+            <div className="text-[10px] tracking-wider text-slate-400">COD</div>
           </div>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            aria-label={isAr ? "إغلاق القائمة" : "Fermer le menu"}
-            className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+            className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
           >
             ✕
           </button>
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-3">
           {NAV_ITEMS.map((item) => {
             const active = item.key === activeNav;
             return (
@@ -124,9 +122,9 @@ export default function RadarWorkspaceShell({
                   onSelectNav(item.key);
                   setSidebarOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-xs font-semibold transition ${
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition ${
                   active
-                    ? "bg-[#1a202c] text-white border-r-2 border-emerald-400"
+                    ? "border-r-2 border-emerald-400 bg-[#1a212e] text-white"
                     : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-100"
                 }`}
               >
@@ -141,28 +139,31 @@ export default function RadarWorkspaceShell({
           })}
         </nav>
 
-        {(storeName || managerName) && (
-          <div className="mt-auto shrink-0 space-y-2 border-t border-slate-800/80 px-3 py-3">
-            {managerName && (
-              <div className="flex items-center justify-between rounded-lg px-2 py-1 text-xs">
-                <div className="min-w-0">
-                  <div className="truncate font-bold text-white">{managerName}</div>
-                  <div className="text-[10px] text-slate-400">
-                    {isAr ? "مدير المتجر" : "Gérant"}
-                  </div>
-                </div>
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[11px] font-bold text-slate-200">
-                  {managerName.slice(0, 1)}
-                </span>
+        <div className="mt-auto shrink-0 space-y-2 border-t border-slate-800/80 p-3">
+          <div className="flex items-center justify-between rounded-lg px-2 py-1 text-xs">
+            <div className="min-w-0">
+              <div className="truncate font-bold text-white">
+                {managerName || (isAr ? "أحمد محمد" : "Ahmed")}
               </div>
-            )}
-            {storeName && (
-              <div className="rounded-lg border border-slate-800 bg-[#161b24] px-3 py-2 text-xs">
-                <div className="truncate font-bold text-white">{storeName}</div>
+              <div className="text-[10px] text-slate-400">
+                {isAr ? "مدير المتجر" : "Gérant"}
               </div>
-            )}
+            </div>
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[11px] font-bold text-slate-200">
+              {(managerName || "أ").slice(0, 1)}
+            </span>
           </div>
-        )}
+          <button
+            type="button"
+            onClick={() => onSelectNav("subscription")}
+            className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-[#161b25] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-slate-700"
+          >
+            <span className="truncate">
+              {storeName || (isAr ? "متجر الجزائر COD" : "Boutique COD")}
+            </span>
+            <span className="text-[10px] text-slate-400">▾</span>
+          </button>
+        </div>
       </aside>
 
       {sidebarOpen && (
@@ -179,8 +180,7 @@ export default function RadarWorkspaceShell({
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                aria-label={isAr ? "فتح القائمة" : "Ouvrir le menu"}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-200 hover:bg-slate-800 lg:hidden"
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-200 lg:hidden"
               >
                 ☰
               </button>
@@ -208,7 +208,7 @@ export default function RadarWorkspaceShell({
                         ? "ابحث عن طلب، زبون، أو رقم تتبع..."
                         : "Rechercher..."
                     }
-                    className="w-56 rounded-lg border border-slate-700/90 bg-[#151a24] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none xl:w-72"
+                    className="w-60 rounded-lg border border-slate-700/90 bg-[#151a24] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none xl:w-72"
                   />
                   <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
                     ⌘K
@@ -227,14 +227,14 @@ export default function RadarWorkspaceShell({
                 <button
                   type="button"
                   onClick={onToggleLang}
-                  className="shrink-0 rounded-lg border border-slate-700 bg-[#151a24] px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
+                  className="rounded-lg border border-slate-700 bg-[#151a24] px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
                 >
                   {isAr ? "FR" : "AR"}
                 </button>
               )}
 
               {subscriptionSlot && (
-                <div className="flex shrink-0 items-center rounded-lg border border-slate-700/80 bg-[#151a24] px-2 py-1">
+                <div className="flex items-center rounded-lg border border-slate-700/80 bg-[#151a24] px-2 py-1">
                   {subscriptionSlot}
                 </div>
               )}
@@ -250,8 +250,8 @@ export default function RadarWorkspaceShell({
                   onClick={() => onChangePeriod(p.key)}
                   className={`shrink-0 rounded-lg border px-3 py-1 text-xs font-bold transition ${
                     period === p.key
-                      ? "border-slate-600 bg-[#1c2330] text-white"
-                      : "border-slate-800 bg-[#141821] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                      ? "border-slate-600 bg-[#1d2432] text-white"
+                      : "border-slate-800 bg-[#141821] text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   {isAr ? p.ar : p.fr}
@@ -263,7 +263,7 @@ export default function RadarWorkspaceShell({
               <button
                 type="button"
                 onClick={onOpenFilter}
-                className="shrink-0 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                className="shrink-0 rounded-lg bg-[#16a34a] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#15803d]"
               >
                 {isAr ? "+ إضافة طلب جديد" : "+ Nouvelle commande"}
               </button>

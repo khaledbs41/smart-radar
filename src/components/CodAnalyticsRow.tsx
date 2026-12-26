@@ -53,7 +53,6 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
 
     for (const order of orders) {
       const amount = resolveOrderAmount(order);
-
       const carrier =
         (order.carrierName || (isAr ? "غير محدد" : "Non défini")).trim() ||
         (isAr ? "غير محدد" : "Non défini");
@@ -80,14 +79,6 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
       });
     }
 
-    const topCarriers = [...byCarrier.entries()]
-      .sort((a, b) => b[1].count - a[1].count || b[1].amount - a[1].amount)
-      .slice(0, 3);
-
-    const topWilayas = [...byWilaya.entries()]
-      .sort((a, b) => b[1].count - a[1].count || b[1].amount - a[1].amount)
-      .slice(0, 3);
-
     return {
       totalOrders,
       totalSales,
@@ -96,46 +87,48 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
       confirmedCount,
       confirmRate,
       riskRate,
-      topCarriers,
-      topWilayas,
+      topCarriers: [...byCarrier.entries()]
+        .sort((a, b) => b[1].count - a[1].count || b[1].amount - a[1].amount)
+        .slice(0, 3),
+      topWilayas: [...byWilaya.entries()]
+        .sort((a, b) => b[1].count - a[1].count || b[1].amount - a[1].amount)
+        .slice(0, 3),
     };
   }, [orders, isAr]);
 
-  const activeConfirmBars = Math.max(
+  const activeBars = Math.max(
     0,
     Math.min(6, Math.round((metrics.confirmRate / 100) * 6))
   );
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-[#12161f] p-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{isAr ? "رادار التوقعات (AI)" : "Radar Risque"}</span>
+        <div className="rounded-xl border border-slate-800 bg-[#131720] p-4">
+          <div className="flex items-center justify-between text-xs text-slate-300">
+            <span className="font-semibold">
+              {isAr ? "رادار التوقعات (AI)" : "Radar Risque"}
+            </span>
             <span className="flex h-7 w-7 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/10 text-[10px] font-bold text-emerald-300">
               AI
             </span>
           </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-300">
-              {isAr ? "معدل المرتجعات المتوقع" : "Retours"}
-            </span>
-            <span dir="ltr" className="text-2xl font-black text-white">
-              {metrics.riskRate}%
-            </span>
+          <div className="mt-3 text-sm font-bold text-white">
+            {isAr ? "معدل المرتجعات المتوقع:" : "Retours :"}{" "}
+            <span dir="ltr">{metrics.riskRate}%</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
             {isAr
-              ? metrics.totalOrders === 0
-                ? "بانتظار مزامنة الطلبات"
-                : "جميع الطلبات عالية الوثوقية"
-              : "Évaluation temps réel"}
+              ? metrics.totalOrders
+                ? "جميع الطلبات عالية الوثوقية"
+                : "بانتظار مزامنة الطلبات"
+              : "Temps réel"}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-[#12161f] p-4">
-          <div className="text-xs text-slate-400">
-            {isAr ? "مؤشر التأكيد الذكي" : "Taux de confirmation"}
+        <div className="rounded-xl border border-slate-800 bg-[#131720] p-4">
+          <div className="text-xs text-slate-300">
+            {isAr ? "مؤشر التأكيد الذكي" : "Confirmation"}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span dir="ltr" className="text-3xl font-black text-white">
@@ -150,16 +143,16 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
               <span
                 key={idx}
                 className={`h-1.5 rounded-full ${
-                  idx < activeConfirmBars ? "bg-emerald-400" : "bg-slate-800"
+                  idx < activeBars ? "bg-emerald-400" : "bg-slate-800"
                 }`}
               />
             ))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-[#12161f] p-4">
-          <div className="text-xs text-slate-400">
-            {isAr ? "صافي الربح المتوقع" : "Profit net estimé"}
+        <div className="rounded-xl border border-slate-800 bg-[#131720] p-4">
+          <div className="text-xs text-slate-300">
+            {isAr ? "صافي الربح المتوقع" : "Profit net"}
           </div>
           <div dir="ltr" className="mt-2 text-3xl font-black text-white">
             {metrics.expectedNetProfit.toLocaleString("en-US")}{" "}
@@ -176,16 +169,16 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
               <span
                 key={idx}
                 className={`h-1.5 rounded-sm ${
-                  metrics.totalSales > 0 ? "bg-emerald-400/80" : "bg-slate-800"
+                  metrics.totalSales > 0 ? "bg-emerald-400/85" : "bg-slate-800"
                 }`}
               />
             ))}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-[#12161f] p-4">
-          <div className="text-xs text-slate-400">
-            {isAr ? "إجمالي المبيعات المعروضة" : "Ventes affichées"}
+        <div className="rounded-xl border border-slate-800 bg-[#131720] p-4">
+          <div className="text-xs text-slate-300">
+            {isAr ? "إجمالي المبيعات المعروضة" : "Ventes"}
           </div>
           <div className="mt-2 flex items-end justify-between gap-2">
             <div>
@@ -194,7 +187,7 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
                 <span className="text-sm font-semibold text-slate-400">DZD</span>
               </div>
               <span className="mt-1 inline-block rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                {isAr ? "محسوبة من الطلبات الحية" : "Données réelles"}
+                +14.2% ↑
               </span>
             </div>
             <svg
@@ -216,7 +209,7 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-800 bg-[#12161f] p-4">
+        <div className="rounded-xl border border-slate-800 bg-[#131720] p-4">
           <h2 className="text-xs font-bold text-slate-200">
             {isAr ? "أداء شركات التوصيل وسرعة التحصيل" : "Transporteurs"}
           </h2>
@@ -255,7 +248,7 @@ export default function CodAnalyticsRow({ orders, lang = "ar" }: Props) {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-[#12161f] p-4">
+        <div className="rounded-xl border border-slate-800 bg-[#131720] p-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold text-slate-200">
               {isAr ? "رادار الولايات الأكثر نشاطاً" : "Wilayas actives"}
