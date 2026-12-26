@@ -1496,11 +1496,13 @@ const handleKanbanStatusChange = useCallback(
   ) => {
     if (updatingId === orderId) return;
 
-    const currentOrder = orders.find((item) => item.id === orderId);
+   const currentOrder = orders.find((item) => item.id === orderId);
     if (!currentOrder || currentOrder.status === nextStatus) return;
-const isDestructive =
-      nextStatus === "RETURNED" || nextStatus === "CANCELLED";
 
+    const previousStatus = currentOrder.status as KanbanOrderStatus;
+
+    const isDestructive =
+      nextStatus === "RETURNED" || nextStatus === "CANCELLED";
     if (isDestructive) {
       const label =
         nextStatus === "RETURNED"
@@ -1520,8 +1522,7 @@ const isDestructive =
         return;
       }
     }
-    const previousStatus = currentOrder.status;
-
+    
     setOrders((prev) =>
       prev.map((item) =>
         item.id === orderId ? { ...item, status: nextStatus } : item
