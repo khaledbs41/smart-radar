@@ -93,7 +93,7 @@ export default function RadarWorkspaceShell({
       className="flex min-h-screen bg-[#0b0d11] text-slate-100"
     >
       <aside
-        className={`fixed inset-y-0 z-40 flex w-60 flex-col border-slate-800/80 bg-[#11141b] transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 z-40 flex h-screen w-60 flex-col border-slate-800/80 bg-[#11141b] transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${
           isAr ? "right-0 border-l" : "left-0 border-r"
         } ${
           sidebarOpen
@@ -103,7 +103,7 @@ export default function RadarWorkspaceShell({
               : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-4">
           <div className="min-w-0">
             <div className="truncate text-sm font-extrabold text-white">
               {brandName}
@@ -120,7 +120,7 @@ export default function RadarWorkspaceShell({
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
           {NAV_ITEMS.map((item) => {
             const active = item.key === activeNav;
             return (
@@ -149,7 +149,7 @@ export default function RadarWorkspaceShell({
         </nav>
 
         {storeName && (
-          <div className="border-t border-slate-800/80 px-3 py-3">
+          <div className="mt-auto shrink-0 border-t border-slate-800/80 px-3 py-3">
             <div className="rounded-lg border border-slate-800 bg-[#161a23] px-3 py-2 text-xs">
               <div className="text-[10px] text-slate-500">
                 {isAr ? "المتجر النشط" : "Boutique active"}
@@ -223,7 +223,11 @@ export default function RadarWorkspaceShell({
                 </button>
               )}
 
-              {subscriptionSlot}
+              {subscriptionSlot && (
+                <div className="flex items-center rounded-xl border border-slate-700/80 bg-[#161b26] px-2.5 py-1 text-xs text-slate-200 [&_*]:!bg-transparent [&_*]:!text-slate-200">
+                  {subscriptionSlot}
+                </div>
+              )}
             </div>
           </div>
 
