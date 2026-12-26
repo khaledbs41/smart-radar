@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import CodAnalyticsRow from "@/components/CodAnalyticsRow";
 import RadarWorkspaceShell, {
   type WorkspaceNavKey,
@@ -1313,6 +1313,7 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
           storeName={activeStoreName}
+          managerName={activeStoreName ? (lang === "ar" ? "مدير المتجر" : "Gérant" ) : undefined}
           onOpenFilter={() => setShowManualOrderForm((v) => !v)}
           subscriptionSlot={
             <SubscriptionStatusBar
@@ -1590,9 +1591,6 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
                   </label>
                   <button type="button" onClick={() => setStatusFilter(statusFilter === "PENDING_CONFIRMATION" ? "ALL" : "PENDING_CONFIRMATION")} className={`px-3 py-1 rounded-lg text-xs border ${statusFilter === "PENDING_CONFIRMATION" ? "bg-amber-600 border-amber-400 text-white font-medium" : "bg-slate-950 hover:bg-slate-800 border-amber-700/60 text-amber-200"}`}>
                     {statusFilter === "PENDING_CONFIRMATION" ? t.allQuickFilter : `${t.pendingQuickFilter} (${pendingCount})`}
-                  </button>
-                  <button type="button" onClick={() => setShowManualOrderForm((v) => !v)} className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
-                    + {lang === "ar" ? "إضافة طلب جديد" : "Nouvelle commande"}
                   </button>
                 </div>
 
