@@ -1,4 +1,5 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 
@@ -53,6 +54,7 @@ function isAdminAuthorized(req: NextRequest): boolean {
 }
 
 export async function GET(req: NextRequest) {
+  await connection();
   try {
     if (!isAdminAuthorized(req)) {
       return NextResponse.json(

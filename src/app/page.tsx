@@ -3,6 +3,7 @@
 import RadarWorkspaceShell, {
   type WorkspaceNavKey,
 } from "@/components/RadarWorkspaceShell";
+import { OrdersKanbanBoard, type KanbanOrderStatus } from "@/components/OrdersKanbanBoard";
 import { saveStoreSession } from "@/lib/store-session";
 import SubscriptionStatusBar from "@/components/SubscriptionStatusBar";
 import MerchantSubscriptionView from "@/components/MerchantSubscriptionView";
@@ -907,7 +908,7 @@ export default function SmartRadarPage({
     MerchantSettings["carrierConfigs"]
   >([]);
   const [settingsKey, setSettingsKey] = useState("");
-
+  const [ordersViewMode, setOrdersViewMode] = useState<"board" | "table">("board");
   const [showCarrierSettings, setShowCarrierSettings] = useState(false);
   const [showMerchantSettings, setShowMerchantSettings] = useState(false);
   const [savingBlacklist, setSavingBlacklist] = useState(false);
@@ -1485,7 +1486,61 @@ export default function SmartRadarPage({
       setUpdatingId(null);
     }
   }
+const handleKanbanStatusChange = useCallback(
+  async (orderId: string, nextStatus: KanbanOrderStatus) => {
+    if (updatingId === orderId) return;
 
+    const currentOrder = orders.find((item) => item.id === orderId);
+    if (!currentOrder || currentOrder.status === nextStatus) return;
+
+    const previousStatus = currentOrder.status;
+
+    setOrders((prev) =>
+      prev.map((item) =>
+        item.id === orderId ? { ...item, status: nextStatus } : item
+      )
+    );
+    setUpdatingId(orderId);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-store-secret": webhookSecret,
+          "x-locale": lang,
+        },
+        body: JSON.stringify({
+          storeSecret: webhookSecret,
+          locale: lang,
+          orderId,
+          status: nextStatus,
+          confirmationNotes: nextStatus,
+          channel: "SYSTEM",
+          actionNote: nextStatus,
+          outcome: nextStatus,
+        }),
+      });
+
+      if (!res.ok) throw new Error("Failed to update order status");
+
+      setSuccessMsg(statusLabel(nextStatus, lang));
+      await loadOrders();
+    } catch (e) {
+      setOrders((prev) =>
+        prev.map((item) =>
+          item.id === orderId ? { ...item, status: previousStatus } : item
+        )
+      );
+      setErrorMsg(e instanceof Error ? e.message : "Error");
+    } finally {
+      setUpdatingId((prev) => (prev === orderId ? null : prev));
+    }
+  },
+  [lang, orders, updatingId, webhookSecret]
+);
   async function handleInlineCarrierChange(
     order: OrderItem,
     nextCarrier: string
@@ -1990,7 +2045,7 @@ export default function SmartRadarPage({
         <RadarWorkspaceShell
           brandName={lang === "ar" ? "الرادار الذكي" : "Smart Radar"}
           lang={lang}
-onToggleLang={switchLang}
+          onToggleLang={switchLang}
           activeNav={activeNav}
           onSelectNav={handleSelectWorkspaceNav}
           period={period}
@@ -2799,479 +2854,526 @@ onToggleLang={switchLang}
                 {t.loading}
               </div>
             ) : (
-              
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-sm font-bold text-white">
+                    {lang === "ar"
+                      ? "\u0644\u0648\u062d\u0629 \u062d\u0627\u0644\u0627\u062a \u0627\u0644\u0637\u0644\u0628\u0627\u062a"
+                      : "Tableau des statuts"}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOrdersViewMode("board")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+                        ordersViewMode === "board"
+                          ? "bg-indigo-600 border-indigo-400 text-white"
+                          : "bg-slate-900 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {lang === "ar" ? "\u0623\u0639\u0645\u062f\u0629" : "Colonnes"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrdersViewMode("table")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+                        ordersViewMode === "table"
+                          ? "bg-indigo-600 border-indigo-400 text-white"
+                          : "bg-slate-900 border-slate-700 text-slate-300"
+                      }`}
+                    >
+                      {lang === "ar" ? "\u062c\u062f\u0648\u0644" : "Tableau"}
+                    </button>
+                  </div>
+                </div>
 
-<div className="overflow-x-auto rounded-xl bg-slate-900 border border-slate-800">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-900/90 border-b border-slate-800 text-slate-400">
-                    <tr>
-                      <th className="p-3 w-10">
-                        <input
-                          type="checkbox"
-                          checked={allFilteredSelected}
-                          onChange={toggleSelectAllFiltered}
-                          className="rounded border-slate-700 bg-slate-950"
-                        />
-                      </th>
-                      <th className="p-3">{t.cust}</th>
-                      <th className="p-3">{t.wilCar}</th>
-                      <th className="p-3">{t.prod}</th>
-                      <th className="p-3">{t.amt}</th>
-                      <th className="p-3">{t.risk}</th>
-                      <th className="p-3">{t.status}</th>
-                      <th className="p-3">{t.contact}</th>
-                      <th className="p-3">{t.logs}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {filtered.map((order) => {
-                      const isChecked = selectedIds.includes(order.id);
-                      const isBlocked =
-                        settingsAvailable &&
-                        blacklist.some(
-                          (phone) =>
-                            cleanDigits(phone) ===
-                            cleanDigits(order.customerPhone)
-                        );
-                      const deliveryFee = settingsAvailable
-                        ? deliverySettings.find(
-                            (carrier) =>
-                              carrier.name.toLowerCase() ===
-                              (order.carrierName || "").toLowerCase()
-                          )?.defaultFeeDzd
-                        : undefined;
-                      const hist = getCustomerHistory(order);
-                      const waNum = waPhone(order.customerPhone);
-                      const selectedTpl: WaTplKey =
-                        waTemplateByOrder[order.id] || "CONFIRM";
-                      const waMsg = encodeURIComponent(
-                        buildWaMessage(order, selectedTpl, lang)
+                {ordersViewMode === "board" ? (
+                  <OrdersKanbanBoard
+                    lang={lang}
+                    orders={periodOrders}
+                    onStatusChange={(orderId, nextStatus: KanbanOrderStatus) => {
+                      setOrders((prev) =>
+                        prev.map((item) =>
+                          item.id === orderId ? { ...item, status: nextStatus } : item
+                        )
                       );
-                      const currentOrderCarrier = cleanCarrierLabel(
-                        carrierDraft[order.id] ?? order.carrierName ?? ""
-                      );
+                      void handleStatusChange(orderId, nextStatus);
+                    }}
+                  />
+                ) : (
+                  <div className="overflow-x-auto rounded-xl bg-slate-900 border border-slate-800">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-900/90 border-b border-slate-800 text-slate-400">
+                        <tr>
+                          <th className="p-3 w-10">
+                            <input
+                              type="checkbox"
+                              checked={allFilteredSelected}
+                              onChange={toggleSelectAllFiltered}
+                              className="rounded border-slate-700 bg-slate-950"
+                            />
+                          </th>
+                          <th className="p-3">{t.cust}</th>
+                          <th className="p-3">{t.wilCar}</th>
+                          <th className="p-3">{t.prod}</th>
+                          <th className="p-3">{t.amt}</th>
+                          <th className="p-3">{t.risk}</th>
+                          <th className="p-3">{t.status}</th>
+                          <th className="p-3">{t.contact}</th>
+                          <th className="p-3">{t.logs}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800">
+                        {filtered.map((order) => {
+                          const isChecked = selectedIds.includes(order.id);
+                          const isBlocked =
+                            settingsAvailable &&
+                            blacklist.some(
+                              (phone) =>
+                                cleanDigits(phone) ===
+                                cleanDigits(order.customerPhone)
+                            );
+                          const deliveryFee = settingsAvailable
+                            ? deliverySettings.find(
+                                (carrier) =>
+                                  carrier.name.toLowerCase() ===
+                                  (order.carrierName || "").toLowerCase()
+                              )?.defaultFeeDzd
+                            : undefined;
+                          const hist = getCustomerHistory(order);
+                          const waNum = waPhone(order.customerPhone);
+                          const selectedTpl: WaTplKey =
+                            waTemplateByOrder[order.id] || "CONFIRM";
+                          const waMsg = encodeURIComponent(
+                            buildWaMessage(order, selectedTpl, lang)
+                          );
+                          const currentOrderCarrier = cleanCarrierLabel(
+                            carrierDraft[order.id] ?? order.carrierName ?? ""
+                          );
 
-                      return (
-                        <React.Fragment key={order.id}>
-                          <tr className="hover:bg-slate-800/40 align-top">
-                            <td className="p-3">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => toggleSelect(order.id)}
-                                className="rounded border-slate-700 bg-slate-950"
-                              />
-                            </td>
-                            <td className="p-3">
-                              <div className="font-medium text-white">
-                                {order.customerName}
-                              </div>
-                              <div className="text-xs text-slate-400">
-                                {order.customerPhone}
-                              </div>
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {hist.isRepeat && (
-                                  <span className="inline-block px-2 py-0.5 rounded bg-indigo-950 border border-indigo-700 text-[11px] text-indigo-200">
-                                    {t.repeatBadge} ({hist.totalMatches})
-                                  </span>
-                                )}
-                                {hist.prevReturns > 0 && (
-                                  <span className="inline-block px-2 py-0.5 rounded bg-amber-950 border border-amber-700 text-[11px] text-amber-200">
-                                    {t.prevReturnBadge} ({hist.prevReturns})
-                                  </span>
-                                )}
-                                {isBlocked && (
-                                  <span className="inline-block px-2 py-0.5 rounded bg-rose-950 border border-rose-700 text-[11px] text-rose-300">
-                                    {t.blocked}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-500 mt-1">
-                                {t.attempts}: {order.recoveryAttempts}
-                              </div>
-                            </td>
-                            <td className="p-3">
-                              <div>
-                                {order.wilayaCode} - {order.wilayaName}
-                              </div>
-                              <div className="text-xs text-slate-400">
-                                {order.communeName || "-"}
-                              </div>
-                              <div className="mt-1.5">
-                                <select
-                                  aria-label={
-                                    lang === "ar"
-                                      ? "شركة التوصيل للطلب"
-                                      : "Transporteur"
-                                  }
-                                  disabled={updatingId === order.id}
-                                  value={
-                                    currentOrderCarrier &&
-                                    currentOrderCarrier !== "غير محدد"
-                                      ? currentOrderCarrier
-                                      : selectableCarriers[0] || "Yalidine"
-                                  }
-                                  onChange={(e) =>
-                                    void handleInlineCarrierChange(
-                                      order,
-                                      e.target.value
-                                    )
-                                  }
-                                  className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-sky-300 max-w-[165px]"
-                                >
-                                  {currentOrderCarrier &&
-                                    currentOrderCarrier !== "غير محدد" &&
-                                    !selectableCarriers.includes(
-                                      currentOrderCarrier
-                                    ) && (
-                                      <option value={currentOrderCarrier}>
-                                        {currentOrderCarrier}
-                                      </option>
+                          return (
+                            <React.Fragment key={order.id}>
+                              <tr className="hover:bg-slate-800/40 align-top">
+                                <td className="p-3">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleSelect(order.id)}
+                                    className="rounded border-slate-700 bg-slate-950"
+                                  />
+                                </td>
+                                <td className="p-3">
+                                  <div className="font-medium text-white">
+                                    {order.customerName}
+                                  </div>
+                                  <div className="text-xs text-slate-400">
+                                    {order.customerPhone}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {hist.isRepeat && (
+                                      <span className="inline-block px-2 py-0.5 rounded bg-indigo-950 border border-indigo-700 text-[11px] text-indigo-200">
+                                        {t.repeatBadge} ({hist.totalMatches})
+                                      </span>
                                     )}
-                                  {selectableCarriers.map((carName) => (
-                                    <option key={carName} value={carName}>
-                                      {carName}
-                                    </option>
-                                  ))}
-                                </select>
-                                {order.trackingCode && (
-                                  <div className="text-[11px] text-slate-400 mt-0.5">
-                                    {order.trackingCode}
+                                    {hist.prevReturns > 0 && (
+                                      <span className="inline-block px-2 py-0.5 rounded bg-amber-950 border border-amber-700 text-[11px] text-amber-200">
+                                        {t.prevReturnBadge} ({hist.prevReturns})
+                                      </span>
+                                    )}
+                                    {isBlocked && (
+                                      <span className="inline-block px-2 py-0.5 rounded bg-rose-950 border border-rose-700 text-[11px] text-rose-300">
+                                        {t.blocked}
+                                      </span>
+                                    )}
                                   </div>
-                                )}
-                              </div>
-                              {deliveryFee !== undefined && (
-                                <div className="mt-1 text-xs text-slate-300">
-                                  {lang === "ar"
-                                    ? "توصيل تقديري"
-                                    : "Livraison estimée"}
-                                  : {deliveryFee.toLocaleString("en-US")} DZD
-                                </div>
-                              )}
-                              {settingsAvailable &&
-                                order.status === "RETURNED" && (
-                                  <div className="mt-1 text-xs text-amber-200">
-                                    {lang === "ar"
-                                      ? "مرتجع تقديري"
-                                      : "Retour estimé"}
-                                    : {returnShipFeeDzd.toLocaleString("en-US")}{" "}
-                                    DZD
+                                  <div className="text-[11px] text-slate-500 mt-1">
+                                    {t.attempts}: {order.recoveryAttempts}
                                   </div>
-                                )}
-                              <div
-                                className={`text-[10px] mt-0.5 ${
-                                  isCarrierReady(order.carrierName)
-                                    ? "text-emerald-400"
-                                    : "text-slate-500"
-                                }`}
-                              >
-                                {isCarrierReady(order.carrierName)
-                                  ? t.configuredBadge
-                                  : t.notConfiguredBadge}
-                              </div>
-                            </td>
-                            <td className="p-3 max-w-xs">
-                              <div>{order.productSummary}</div>
-                              {order.confirmationNotes && (
-                                <div className="text-[11px] text-slate-400 mt-1">
-                                  {order.confirmationNotes}
-                                </div>
-                              )}
-                            </td>
-                            <td className="p-3 font-semibold">
-                              {order.totalAmountDzd.toLocaleString("en-US")} DZD
-                            </td>
-                            <td className="p-3 max-w-[210px]">
-                              <span className="px-2 py-1 rounded text-xs font-medium bg-slate-800">
-                                {order.riskLevel} ({order.riskScore})
-                              </span>
-                              <div className="text-[11px] text-slate-400 mt-1">
-                                {getReason(order, lang)}
-                              </div>
-                            </td>
-                            <td className="p-3">
-                              {(order.status === "PENDING_CONFIRMATION" ||
-                                order.status === "CONFIRMED") && (
-                                <span
-                                  className={`inline-block mb-1.5 px-2 py-0.5 rounded text-[11px] border ${
-                                    order.status === "CONFIRMED"
-                                      ? "bg-emerald-950/70 border-emerald-700/70 text-emerald-200"
-                                      : "bg-amber-950/70 border-amber-700/70 text-amber-200"
-                                  }`}
-                                >
-                                  {order.status === "CONFIRMED"
-                                    ? t.verifiedBadge
-                                    : t.unverifiedBadge}
-                                </span>
-                              )}
-                              <div>
-                                <select
-                                  disabled={updatingId === order.id}
-                                  value={order.status}
-                                  onChange={(e) =>
-                                    void handleStatusChange(
-                                      order.id,
-                                      e.target.value
-                                    )
-                                  }
-                                  className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-xs"
-                                >
-                                  {STATUSES.map((st) => (
-                                    <option key={st} value={st}>
-                                      {statusLabel(st, lang)}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              {order.status === "PENDING_CONFIRMATION" && (
-                                <>
-                                  <div className="mt-1.5 px-2 py-1 rounded bg-amber-950/70 border border-amber-700/70 text-[11px] text-amber-200 max-w-[165px]">
-                                    {t.confirmBeforeShip}
+                                </td>
+                                <td className="p-3">
+                                  <div>
+                                    {order.wilayaCode} - {order.wilayaName}
                                   </div>
-                                  <div className="flex flex-wrap gap-1 mt-1.5">
-                                    <button
-                                      type="button"
+                                  <div className="text-xs text-slate-400">
+                                    {order.communeName || "-"}
+                                  </div>
+                                  <div className="mt-1.5">
+                                    <select
+                                      aria-label={
+                                        lang === "ar"
+                                          ? "شركة التوصيل للطلب"
+                                          : "Transporteur"
+                                      }
                                       disabled={updatingId === order.id}
-                                      onClick={() =>
-                                        void handleStatusChange(
-                                          order.id,
-                                          "CONFIRMED"
+                                      value={
+                                        currentOrderCarrier &&
+                                        currentOrderCarrier !== "غير محدد"
+                                          ? currentOrderCarrier
+                                          : selectableCarriers[0] || "Yalidine"
+                                      }
+                                      onChange={(e) =>
+                                        void handleInlineCarrierChange(
+                                          order,
+                                          e.target.value
                                         )
                                       }
-                                      className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[11px] text-white"
+                                      className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-sky-300 max-w-[165px]"
                                     >
-                                      {t.quickConfirm}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={updatingId === order.id}
-                                      onClick={() =>
-                                        void handleQuickAttempt(order)
-                                      }
-                                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300"
-                                    >
-                                      {t.quickAttempt}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={updatingId === order.id}
-                                      onClick={() =>
-                                        void handleQuickCancel(order)
-                                      }
-                                      className="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-900 border border-rose-800/70 text-[11px] text-rose-200"
-                                    >
-                                      {t.quickCancel}
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </td>
-                            <td className="p-3">
-                              <div className="flex flex-col gap-1.5 min-w-[125px]">
-                                <select
-                                  value={selectedTpl}
-                                  onChange={(e) =>
-                                    setWaTemplateByOrder((p) => ({
-                                      ...p,
-                                      [order.id]: e.target.value as WaTplKey,
-                                    }))
-                                  }
-                                  className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px]"
-                                >
-                                  <option value="CONFIRM">
-                                    {t.tplConfirm}
-                                  </option>
-                                  <option value="FOLLOWUP">
-                                    {t.tplFollowup}
-                                  </option>
-                                  <option value="DELIVERY">
-                                    {t.tplDelivery}
-                                  </option>
-                                  <option value="STATUS">
-                                    {t.tplCustom}
-                                  </option>
-                                </select>
-                                <a
-                                  href={"tel:" + order.customerPhone}
-                                  className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-center"
-                                >
-                                  {t.call}
-                                </a>
-                                <a
-                                  href={
-                                    "https://wa.me/" + waNum + "?text=" + waMsg
-                                  }
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="px-2.5 py-1 rounded bg-emerald-700/80 hover:bg-emerald-600 text-xs text-center text-white"
-                                >
-                                  {t.wa}
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => handlePrintOrder(order)}
-                                  className="px-2.5 py-1 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-700/60 text-[11px] text-sky-200"
-                                >
-                                  {t.printOrder}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void toggleBlock(order.customerPhone)
-                                  }
-                                  disabled={
-                                    savingBlacklist || showMerchantSettings
-                                  }
-                                  className="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200 disabled:opacity-50"
-                                >
-                                  {isBlocked ? t.unblock : t.block}
-                                </button>
-                              </div>
-                            </td>
-                            <td className="p-3">
-                              <button
-                                onClick={() =>
-                                  setExpandedOrderId(
-                                    expandedOrderId === order.id
-                                      ? null
-                                      : order.id
-                                  )
-                                }
-                                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs"
-                              >
-                                {expandedOrderId === order.id
-                                  ? t.hide
-                                  : t.manage +
-                                    " (" +
-                                    (order.recoveryLogs?.length || 0) +
-                                    ")"}
-                              </button>
-                            </td>
-                          </tr>
-
-                          {expandedOrderId === order.id && (
-                            <tr className="bg-slate-950/80">
-                              <td
-                                colSpan={9}
-                                className="p-4 text-xs space-y-3"
-                              >
-                                <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-center">
-                                  <input
-                                    placeholder={t.customCar}
-                                    value={
-                                      carrierDraft[order.id] ??
-                                      order.carrierName ??
-                                      ""
-                                    }
-                                    onChange={(e) => {
-                                      const nextCarVal = e.target.value;
-                                      setCarrierDraft((p) => ({
-                                        ...p,
-                                        [order.id]: nextCarVal,
-                                      }));
-                                      if (nextCarVal.trim()) {
-                                        setTrackingDraft((p) => ({
-                                          ...p,
-                                          [order.id]: buildCarrierTrackingCode(
-                                            nextCarVal,
-                                            p[order.id] ?? order.trackingCode
-                                          ),
-                                        }));
-                                      }
-                                    }}
-                                    className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
-                                  />
-                                  <input
-                                    placeholder={t.tracking}
-                                    value={
-                                      trackingDraft[order.id] ??
-                                      order.trackingCode ??
-                                      ""
-                                    }
-                                    onChange={(e) =>
-                                      setTrackingDraft((p) => ({
-                                        ...p,
-                                        [order.id]: e.target.value,
-                                      }))
-                                    }
-                                    className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
-                                  />
-                                  <select
-                                    value={noteChannel[order.id] || "PHONE"}
-                                    onChange={(e) =>
-                                      setNoteChannel((p) => ({
-                                        ...p,
-                                        [order.id]: e.target.value,
-                                      }))
-                                    }
-                                    className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
-                                  >
-                                    <option value="PHONE">PHONE</option>
-                                    <option value="WHATSAPP">WHATSAPP</option>
-                                    <option value="SMS">SMS</option>
-                                    <option value="CARRIER">CARRIER</option>
-                                  </select>
-                                  <input
-                                    placeholder={t.logTitle}
-                                    value={noteText[order.id] || ""}
-                                    onChange={(e) =>
-                                      setNoteText((p) => ({
-                                        ...p,
-                                        [order.id]: e.target.value,
-                                      }))
-                                    }
-                                    className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
-                                  />
-                                  <button
-                                    disabled={updatingId === order.id}
-                                    onClick={() =>
-                                      void handleSaveDetails(order)
-                                    }
-                                    className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium text-xs"
-                                  >
-                                    {t.saveLog}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={updatingId === order.id}
-                                    onClick={() =>
-                                      void handleDispatchOrder(order)
-                                    }
-                                    className="px-3 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs"
-                                  >
-                                    {t.dispatchViaApi}
-                                  </button>
-                                </div>
-
-                                <div className="space-y-1">
-                                  <div className="font-semibold text-slate-300">
-                                    {t.logTitle} (
-                                    {order.recoveryLogs?.length || 0})
-                                  </div>
-                                  {order.recoveryLogs &&
-                                  order.recoveryLogs.length > 0 ? (
-                                    <ul className="space-y-1 text-slate-400 list-disc pr-4">
-                                      {order.recoveryLogs.map((log) => (
-                                        <li key={log.id}>
-                                          [{log.channel}] {log.actionNote} (
-                                          {log.outcome || "-"})
-                                        </li>
+                                      {currentOrderCarrier &&
+                                        currentOrderCarrier !== "غير محدد" &&
+                                        !selectableCarriers.includes(
+                                          currentOrderCarrier
+                                        ) && (
+                                          <option value={currentOrderCarrier}>
+                                            {currentOrderCarrier}
+                                          </option>
+                                        )}
+                                      {selectableCarriers.map((carName) => (
+                                        <option key={carName} value={carName}>
+                                          {carName}
+                                        </option>
                                       ))}
-                                    </ul>
-                                  ) : (
-                                    <div className="text-slate-500">
-                                      {t.noLogs}
+                                    </select>
+                                    {order.trackingCode && (
+                                      <div className="text-[11px] text-slate-400 mt-0.5">
+                                        {order.trackingCode}
+                                      </div>
+                                    )}
+                                  </div>
+                                  {deliveryFee !== undefined && (
+                                    <div className="mt-1 text-xs text-slate-300">
+                                      {lang === "ar"
+                                        ? "توصيل تقديري"
+                                        : "Livraison estimée"}
+                                      : {deliveryFee.toLocaleString("en-US")} DZD
                                     </div>
                                   )}
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                                  {settingsAvailable &&
+                                    order.status === "RETURNED" && (
+                                      <div className="mt-1 text-xs text-amber-200">
+                                        {lang === "ar"
+                                          ? "مرتجع تقديري"
+                                          : "Retour estimé"}
+                                        : {returnShipFeeDzd.toLocaleString("en-US")}{" "}
+                                        DZD
+                                      </div>
+                                    )}
+                                  <div
+                                    className={`text-[10px] mt-0.5 ${
+                                      isCarrierReady(order.carrierName)
+                                        ? "text-emerald-400"
+                                        : "text-slate-500"
+                                    }`}
+                                  >
+                                    {isCarrierReady(order.carrierName)
+                                      ? t.configuredBadge
+                                      : t.notConfiguredBadge}
+                                  </div>
+                                </td>
+                                <td className="p-3 max-w-xs">
+                                  <div>{order.productSummary}</div>
+                                  {order.confirmationNotes && (
+                                    <div className="text-[11px] text-slate-400 mt-1">
+                                      {order.confirmationNotes}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="p-3 font-semibold">
+                                  {order.totalAmountDzd.toLocaleString("en-US")} DZD
+                                </td>
+                                <td className="p-3 max-w-[210px]">
+                                  <span className="px-2 py-1 rounded text-xs font-medium bg-slate-800">
+                                    {order.riskLevel} ({order.riskScore})
+                                  </span>
+                                  <div className="text-[11px] text-slate-400 mt-1">
+                                    {getReason(order, lang)}
+                                  </div>
+                                </td>
+                                <td className="p-3">
+                                  {(order.status === "PENDING_CONFIRMATION" ||
+                                    order.status === "CONFIRMED") && (
+                                    <span
+                                      className={`inline-block mb-1.5 px-2 py-0.5 rounded text-[11px] border ${
+                                        order.status === "CONFIRMED"
+                                          ? "bg-emerald-950/70 border-emerald-700/70 text-emerald-200"
+                                          : "bg-amber-950/70 border-amber-700/70 text-amber-200"
+                                      }`}
+                                    >
+                                      {order.status === "CONFIRMED"
+                                        ? t.verifiedBadge
+                                        : t.unverifiedBadge}
+                                    </span>
+                                  )}
+                                  <div>
+                                    <select
+                                      disabled={updatingId === order.id}
+                                      value={order.status}
+                                      onChange={(e) =>
+                                        void handleStatusChange(
+                                          order.id,
+                                          e.target.value
+                                        )
+                                      }
+                                      className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-xs"
+                                    >
+                                      {STATUSES.map((st) => (
+                                        <option key={st} value={st}>
+                                          {statusLabel(st, lang)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  {order.status === "PENDING_CONFIRMATION" && (
+                                    <>
+                                      <div className="mt-1.5 px-2 py-1 rounded bg-amber-950/70 border border-amber-700/70 text-[11px] text-amber-200 max-w-[165px]">
+                                        {t.confirmBeforeShip}
+                                      </div>
+                                      <div className="flex flex-wrap gap-1 mt-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={updatingId === order.id}
+                                          onClick={() =>
+                                            void handleStatusChange(
+                                              order.id,
+                                              "CONFIRMED"
+                                            )
+                                          }
+                                          className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[11px] text-white"
+                                        >
+                                          {t.quickConfirm}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={updatingId === order.id}
+                                          onClick={() =>
+                                            void handleQuickAttempt(order)
+                                          }
+                                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300"
+                                        >
+                                          {t.quickAttempt}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={updatingId === order.id}
+                                          onClick={() =>
+                                            void handleQuickCancel(order)
+                                          }
+                                          className="px-2 py-0.5 rounded bg-rose-950 hover:bg-rose-900 border border-rose-800/70 text-[11px] text-rose-200"
+                                        >
+                                          {t.quickCancel}
+                                        </button>
+                                      </div>
+                                    </>
+                                  )}
+                                </td>
+                                <td className="p-3">
+                                  <div className="flex flex-col gap-1.5 min-w-[125px]">
+                                    <select
+                                      value={selectedTpl}
+                                      onChange={(e) =>
+                                        setWaTemplateByOrder((p) => ({
+                                          ...p,
+                                          [order.id]: e.target.value as WaTplKey,
+                                        }))
+                                      }
+                                      className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px]"
+                                    >
+                                      <option value="CONFIRM">
+                                        {t.tplConfirm}
+                                      </option>
+                                      <option value="FOLLOWUP">
+                                        {t.tplFollowup}
+                                      </option>
+                                      <option value="DELIVERY">
+                                        {t.tplDelivery}
+                                      </option>
+                                      <option value="STATUS">
+                                        {t.tplCustom}
+                                      </option>
+                                    </select>
+                                    <a
+                                      href={"tel:" + order.customerPhone}
+                                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-center"
+                                    >
+                                      {t.call}
+                                    </a>
+                                    <a
+                                      href={
+                                        "https://wa.me/" + waNum + "?text=" + waMsg
+                                      }
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="px-2.5 py-1 rounded bg-emerald-700/80 hover:bg-emerald-600 text-xs text-center text-white"
+                                    >
+                                      {t.wa}
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePrintOrder(order)}
+                                      className="px-2.5 py-1 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-700/60 text-[11px] text-sky-200"
+                                    >
+                                      {t.printOrder}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void toggleBlock(order.customerPhone)
+                                      }
+                                      disabled={
+                                        savingBlacklist || showMerchantSettings
+                                      }
+                                      className="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-800/60 text-[11px] text-rose-200 disabled:opacity-50"
+                                    >
+                                      {isBlocked ? t.unblock : t.block}
+                                    </button>
+                                  </div>
+                                </td>
+                                <td className="p-3">
+                                  <button
+                                    onClick={() =>
+                                      setExpandedOrderId(
+                                        expandedOrderId === order.id
+                                          ? null
+                                          : order.id
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs"
+                                  >
+                                    {expandedOrderId === order.id
+                                      ? t.hide
+                                      : t.manage +
+                                        " (" +
+                                        (order.recoveryLogs?.length || 0) +
+                                        ")"}
+                                  </button>
+                                </td>
+                              </tr>
+
+                              {expandedOrderId === order.id && (
+                                <tr className="bg-slate-950/80">
+                                  <td
+                                    colSpan={9}
+                                    className="p-4 text-xs space-y-3"
+                                  >
+                                    <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-center">
+                                      <input
+                                        placeholder={t.customCar}
+                                        value={
+                                          carrierDraft[order.id] ??
+                                          order.carrierName ??
+                                          ""
+                                        }
+                                        onChange={(e) => {
+                                          const nextCarVal = e.target.value;
+                                          setCarrierDraft((p) => ({
+                                            ...p,
+                                            [order.id]: nextCarVal,
+                                          }));
+                                          if (nextCarVal.trim()) {
+                                            setTrackingDraft((p) => ({
+                                              ...p,
+                                              [order.id]: buildCarrierTrackingCode(
+                                                nextCarVal,
+                                                p[order.id] ?? order.trackingCode
+                                              ),
+                                            }));
+                                          }
+                                        }}
+                                        className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
+                                      />
+                                      <input
+                                        placeholder={t.tracking}
+                                        value={
+                                          trackingDraft[order.id] ??
+                                          order.trackingCode ??
+                                          ""
+                                        }
+                                        onChange={(e) =>
+                                          setTrackingDraft((p) => ({
+                                            ...p,
+                                            [order.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
+                                      />
+                                      <select
+                                        value={noteChannel[order.id] || "PHONE"}
+                                        onChange={(e) =>
+                                          setNoteChannel((p) => ({
+                                            ...p,
+                                            [order.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
+                                      >
+                                        <option value="PHONE">PHONE</option>
+                                        <option value="WHATSAPP">WHATSAPP</option>
+                                        <option value="SMS">SMS</option>
+                                        <option value="CARRIER">CARRIER</option>
+                                      </select>
+                                      <input
+                                        placeholder={t.logTitle}
+                                        value={noteText[order.id] || ""}
+                                        onChange={(e) =>
+                                          setNoteText((p) => ({
+                                            ...p,
+                                            [order.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs"
+                                      />
+                                      <button
+                                        disabled={updatingId === order.id}
+                                        onClick={() =>
+                                          void handleSaveDetails(order)
+                                        }
+                                        className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium text-xs"
+                                      >
+                                        {t.saveLog}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={updatingId === order.id}
+                                        onClick={() =>
+                                          void handleDispatchOrder(order)
+                                        }
+                                        className="px-3 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white font-medium text-xs"
+                                      >
+                                        {t.dispatchViaApi}
+                                      </button>
+                                    </div>
+
+                                    <div className="space-y-1">
+                                      <div className="font-semibold text-slate-300">
+                                        {t.logTitle} (
+                                        {order.recoveryLogs?.length || 0})
+                                      </div>
+                                      {order.recoveryLogs &&
+                                      order.recoveryLogs.length > 0 ? (
+                                        <ul className="space-y-1 text-slate-400 list-disc pr-4">
+                                          {order.recoveryLogs.map((log) => (
+                                            <li key={log.id}>
+                                              [{log.channel}] {log.actionNote} (
+                                              {log.outcome || "-"})
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      ) : (
+                                        <div className="text-slate-500">
+                                          {t.noLogs}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
           </div>
