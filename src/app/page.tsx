@@ -1493,7 +1493,28 @@ const handleKanbanStatusChange = useCallback(
 
     const currentOrder = orders.find((item) => item.id === orderId);
     if (!currentOrder || currentOrder.status === nextStatus) return;
+const isDestructive =
+      nextStatus === "RETURNED" || nextStatus === "CANCELLED";
 
+    if (isDestructive) {
+      const label =
+        nextStatus === "RETURNED"
+          ? lang === "ar"
+            ? "مرتجع"
+            : "Retourné"
+          : lang === "ar"
+          ? "ملغي"
+          : "Annulé";
+
+      const message =
+        lang === "ar"
+          ? `تأكيد نقل طلبية "${currentOrder.customerName}" إلى حالة "${label}"؟`
+          : `Confirmer le passage de la commande "${currentOrder.customerName}" vers "${label}" ?`;
+
+      if (!window.confirm(message)) {
+        return;
+      }
+    }
     const previousStatus = currentOrder.status;
 
     setOrders((prev) =>
