@@ -26,6 +26,11 @@ export type RadarWorkspaceShellProps = {
   period: WorkspacePeriodKey;
   onChangePeriod: (period: WorkspacePeriodKey) => void;
   onOpenFilter?: () => void;
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
+  syncStatusText?: string;
+  storeName?: string;
+  ordersCount?: number;
   subscriptionSlot?: React.ReactNode;
   children: React.ReactNode;
 };
@@ -34,26 +39,23 @@ const NAV_ITEMS: Array<{
   key: WorkspaceNavKey;
   ar: string;
   fr: string;
-  badge?: string;
+  showOrdersBadge?: boolean;
 }> = [
   { key: "dashboard", ar: "لوحة التحكم", fr: "Tableau de bord" },
-  { key: "performance", ar: "الأداء", fr: "Performance" },
-  { key: "products", ar: "المنتجات", fr: "Produits" },
-  { key: "orders", ar: "الطلبات", fr: "Commandes" },
-  { key: "customers", ar: "العملاء", fr: "Clients", badge: "NEW" },
-  { key: "deliveries", ar: "التوصيل", fr: "Livraison" },
-  { key: "invoices", ar: "الفواتير", fr: "Factures" },
-  { key: "stats", ar: "الإحصائيات", fr: "Statistiques" },
-  { key: "sales", ar: "المبيعات", fr: "Ventes" },
-  { key: "subscription", ar: "الباقة والتجديد", fr: "Abonnement" },
+  { key: "orders", ar: "الطلبات الحية", fr: "Commandes", showOrdersBadge: true },
+  { key: "deliveries", ar: "شركات التوصيل", fr: "Livraison" },
+  { key: "stats", ar: "رادار الولايات", fr: "Statistiques" },
+  { key: "sales", ar: "الأرباح والمالية", fr: "Ventes" },
+  { key: "performance", ar: "الأتمتة والذكاء", fr: "Performance" },
   { key: "settings", ar: "الإعدادات", fr: "Paramètres" },
+  { key: "subscription", ar: "الباقة والتجديد", fr: "Abonnement" },
 ];
 
 const PERIODS: Array<{ key: WorkspacePeriodKey; ar: string; fr: string }> = [
   { key: "today", ar: "اليوم", fr: "Aujourd'hui" },
   { key: "yesterday", ar: "أمس", fr: "Hier" },
-  { key: "week", ar: "الأسبوع الماضي", fr: "7 derniers jours" },
-  { key: "month", ar: "الشهر الماضي", fr: "30 derniers jours" },
+  { key: "week", ar: "آخر 7 أيام", fr: "7 derniers jours" },
+  { key: "month", ar: "آخر 30 يوماً", fr: "30 derniers jours" },
 ];
 
 export default function RadarWorkspaceShell({
@@ -65,6 +67,11 @@ export default function RadarWorkspaceShell({
   period,
   onChangePeriod,
   onOpenFilter,
+  searchQuery,
+  onSearchChange,
+  syncStatusText,
+  storeName,
+  ordersCount,
   subscriptionSlot,
   children,
 }: RadarWorkspaceShellProps) {
@@ -83,11 +90,11 @@ export default function RadarWorkspaceShell({
   return (
     <div
       dir={isAr ? "rtl" : "ltr"}
-      className="flex min-h-screen bg-[#f5f6fa] text-slate-900"
+      className="flex min-h-screen bg-[#0b0d11] text-slate-100"
     >
       <aside
-        className={`fixed inset-y-0 z-40 flex w-64 flex-col bg-[#241447] text-slate-100 transition-transform lg:static lg:translate-x-0 ${
-          isAr ? "right-0" : "left-0"
+        className={`fixed inset-y-0 z-40 flex w-60 flex-col border-slate-800/80 bg-[#11141b] transition-transform lg:static lg:translate-x-0 ${
+          isAr ? "right-0 border-l" : "left-0 border-r"
         } ${
           sidebarOpen
             ? "translate-x-0"
@@ -96,25 +103,24 @@ export default function RadarWorkspaceShell({
               : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/25 text-sm font-black text-violet-200 ring-1 ring-violet-400/40">
-              SR
-            </span>
-            <span className="text-base font-extrabold tracking-tight text-white">
+        <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-4">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-extrabold text-white">
               {brandName}
-            </span>
+            </div>
+            <div className="text-[11px] text-slate-400">COD</div>
           </div>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            className="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-white/10 lg:hidden"
+            aria-label={isAr ? "إغلاق القائمة" : "Fermer le menu"}
+            className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
           >
             ✕
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
           {NAV_ITEMS.map((item) => {
             const active = item.key === activeNav;
             return (
@@ -125,92 +131,133 @@ export default function RadarWorkspaceShell({
                   onSelectNav(item.key);
                   setSidebarOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold transition ${
                   active
-                    ? "bg-white/15 text-white shadow-sm ring-1 ring-white/20"
-                    : "text-slate-300 hover:bg-white/10 hover:text-white"
+                    ? "bg-slate-800 text-white ring-1 ring-slate-700"
+                    : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-100"
                 }`}
               >
                 <span>{isAr ? item.ar : item.fr}</span>
-                {item.badge && (
-                  <span className="rounded-md bg-violet-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {item.badge}
+                {item.showOrdersBadge && typeof ordersCount === "number" && (
+                  <span className="rounded-md bg-slate-700/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+                    {ordersCount}
                   </span>
                 )}
               </button>
             );
           })}
         </nav>
+
+        {storeName && (
+          <div className="border-t border-slate-800/80 px-3 py-3">
+            <div className="rounded-lg border border-slate-800 bg-[#161a23] px-3 py-2 text-xs">
+              <div className="text-[10px] text-slate-500">
+                {isAr ? "المتجر النشط" : "Boutique active"}
+              </div>
+              <div className="truncate font-bold text-white">{storeName}</div>
+            </div>
+          </div>
+        )}
       </aside>
 
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <header className="sticky top-0 z-20 border-b border-slate-800/90 bg-[#101319]/95 backdrop-blur">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-bold text-slate-700 hover:bg-slate-50 lg:hidden"
+                aria-label={isAr ? "فتح القائمة" : "Ouvrir le menu"}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800 lg:hidden"
               >
                 ☰
               </button>
-              <div className="text-xs font-bold tracking-wide text-slate-500">
-                {isAr ? "الرئيسية" : "Accueil"}{" "}
-                <span className="mx-1 text-slate-300">/</span>
-                <span className="text-slate-900">{currentLabel}</span>
+              <div className="min-w-0">
+                <h1 className="truncate text-sm font-extrabold text-white sm:text-base">
+                  {brandName} — {isAr ? "إدارة طلبات COD" : "Gestion COD"}
+                </h1>
+                <p className="text-[11px] text-slate-400">
+                  {isAr
+                    ? `لوحة التحكم والتدفق المالي المباشر • ${currentLabel}`
+                    : `Tableau de bord en direct • ${currentLabel}`}
+                </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {onSearchChange && (
+                <input
+                  type="search"
+                  value={searchQuery ?? ""}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? "ابحث عن طلب، زبون، أو رقم تتبع..."
+                      : "Rechercher commande, client..."
+                  }
+                  className="w-48 rounded-lg border border-slate-700/90 bg-[#161a23] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none sm:w-64"
+                />
+              )}
+
+              {syncStatusText && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  {syncStatusText}
+                </span>
+              )}
+
               {onToggleLang && (
                 <button
                   type="button"
                   onClick={onToggleLang}
-                  className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-500/25"
+                  className="rounded-lg border border-slate-700 bg-[#161a23] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
                 >
                   {isAr ? "Français" : "العربية"}
                 </button>
               )}
+
               {subscriptionSlot}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-2.5 sm:px-6">
-            {PERIODS.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                onClick={() => onChangePeriod(p.key)}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
-                  period === p.key
-                    ? "border-[#241447] bg-[#241447] text-white"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                }`}
-              >
-                {isAr ? p.ar : p.fr}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 px-4 py-2 sm:px-6">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PERIODS.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => onChangePeriod(p.key)}
+                  className={`rounded-lg border px-3 py-1 text-xs font-bold transition ${
+                    period === p.key
+                      ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
+                      : "border-slate-800 bg-[#151922] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                  }`}
+                >
+                  {isAr ? p.ar : p.fr}
+                </button>
+              ))}
+            </div>
 
             {onOpenFilter && (
               <button
                 type="button"
                 onClick={onOpenFilter}
-                className="rounded-full bg-violet-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-violet-500"
+                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
               >
-                {isAr ? "إضافة طلب / تصفية" : "Ajouter / Filtrer"}
+                {isAr ? "تصفية متقدمة" : "Filtrer"}
               </button>
             )}
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-5 sm:px-6">
           {children}
         </main>
       </div>
