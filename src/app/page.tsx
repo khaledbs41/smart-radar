@@ -1487,8 +1487,13 @@ export default function SmartRadarPage({
       setUpdatingId(null);
     }
   }
+
 const handleKanbanStatusChange = useCallback(
-  async (orderId: string, nextStatus: KanbanOrderStatus) => {
+  async (
+    orderId: string,
+    nextStatus: KanbanOrderStatus,
+    options?: { isUndo?: boolean }
+  ) => {
     if (updatingId === orderId) return;
 
     const currentOrder = orders.find((item) => item.id === orderId);
@@ -1856,7 +1861,26 @@ const isDestructive =
   });
 const [recentlyMovedIds, setRecentlyMovedIds] = useState<string[]>([]);
 const moveTimersRef = React.useRef(new Map<string, number>());
+type UndoOrderToast = {
+  orderId: string;
+  customerName: string;
+  fromStatus: KanbanOrderStatus;
+  toStatus: "RETURNED" | "CANCELLED";
+};
 
+const [undoToast, setUndoToast] = useState<UndoOrderToast | null>(null);
+const undoTimerRef = React.useRef<number | null>(null);
+
+const clearUndoTimer = React.useCallback(() => {
+  if (undoTimerRef.current !== null) {
+    window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = null;
+  }
+}, []);
+
+useEffect(() => {
+  return () => clearUndoTimer();
+}, [clearUndoTimer]);
 useEffect(() => {
   const timers = moveTimersRef.current;
   return () => {
