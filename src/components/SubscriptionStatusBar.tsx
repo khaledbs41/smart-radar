@@ -18,29 +18,30 @@ function calcRemainingDays(endsAt?: string | null): number | null {
   return Math.max(0, Math.ceil((targetMs - Date.now()) / 86_400_000));
 }
 
-function formatDateAr(endsAt?: string | null): string {
-  if (!endsAt) return "غير محدد";
-  const d = new Date(endsAt);
-  if (Number.isNaN(d.getTime())) return "غير محدد";
-  return d.toLocaleDateString("ar-DZ", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
-
 function statusBadge(status?: string | null) {
   const s = (status || "TRIAL").toUpperCase();
   if (s === "ACTIVE") {
-    return { label: "نشط", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+    return {
+      label: "نشط",
+      cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+    };
   }
   if (s === "PENDING_REVIEW") {
-    return { label: "قيد المراجعة", cls: "bg-amber-100 text-amber-800 border-amber-200" };
+    return {
+      label: "مراجعة",
+      cls: "bg-amber-500/15 text-amber-300 border-amber-500/40",
+    };
   }
   if (s === "EXPIRED") {
-    return { label: "منتهي", cls: "bg-red-100 text-red-800 border-red-200" };
+    return {
+      label: "منتهي",
+      cls: "bg-rose-500/15 text-rose-300 border-rose-500/40",
+    };
   }
-  return { label: "تجريبي", cls: "bg-blue-100 text-blue-800 border-blue-200" };
+  return {
+    label: "تجريبي",
+    cls: "bg-sky-500/15 text-sky-300 border-sky-500/40",
+  };
 }
 
 function pickEndsAt(data: Record<string, unknown>): string | null {
@@ -75,12 +76,11 @@ export default function SubscriptionStatusBar({
 }: SubscriptionStatusBarProps) {
   const [status, setStatus] = useState<string | null>(initialStatus ?? null);
   const [endsAt, setEndsAt] = useState<string | null>(initialEndsAt ?? null);
-  const [planId, setPlanId] = useState<string | null>(initialPlanId ?? null);
 
   useEffect(() => {
     if (initialStatus !== undefined) setStatus(initialStatus);
     if (initialEndsAt !== undefined) setEndsAt(initialEndsAt);
-    if (initialPlanId !== undefined) setPlanId(initialPlanId);
+    void initialPlanId;
   }, [initialStatus, initialEndsAt, initialPlanId]);
 
   useEffect(() => {
@@ -110,7 +110,10 @@ export default function SubscriptionStatusBar({
 
         let data: Record<string, unknown> | null = null;
         if (settingsRes.ok) {
-          data = (await settingsRes.json().catch(() => null)) as Record<string, unknown> | null;
+          data = (await settingsRes.json().catch(() => null)) as Record<
+            string,
+            unknown
+          > | null;
         }
 
         let resolvedEndsAt = data ? pickEndsAt(data) : null;
@@ -125,18 +128,16 @@ export default function SubscriptionStatusBar({
           (typeof data?.subscriptionStatus === "string" && data.subscriptionStatus) ||
           null;
 
-        let resolvedPlanId =
-          (typeof subObj.planId === "string" && subObj.planId) ||
-          (typeof data?.planId === "string" && data.planId) ||
-          null;
-
         if (!resolvedEndsAt) {
           const subRes = await fetch(`/api/subscription${qs}`, {
             headers,
             cache: "no-store",
           });
           if (subRes.ok) {
-            const subData = (await subRes.json().catch(() => null)) as Record<string, unknown> | null;
+            const subData = (await subRes.json().catch(() => null)) as Record<
+              string,
+              unknown
+            > | null;
             if (subData) {
               resolvedEndsAt = pickEndsAt(subData);
               const sSub =
@@ -145,10 +146,9 @@ export default function SubscriptionStatusBar({
                   : {};
               resolvedStatus =
                 (typeof sSub.effectiveStatus === "string" && sSub.effectiveStatus) ||
-                (typeof subData.subscriptionStatus === "string" && subData.subscriptionStatus) ||
+                (typeof subData.subscriptionStatus === "string" &&
+                  subData.subscriptionStatus) ||
                 resolvedStatus;
-              resolvedPlanId =
-                (typeof sSub.planId === "string" && sSub.planId) || resolvedPlanId;
             }
           }
         }
@@ -156,7 +156,6 @@ export default function SubscriptionStatusBar({
         if (cancelled) return;
         if (resolvedStatus) setStatus(resolvedStatus);
         if (resolvedEndsAt) setEndsAt(resolvedEndsAt);
-        if (resolvedPlanId) setPlanId(resolvedPlanId);
       } catch {}
     }
 
@@ -172,35 +171,23 @@ export default function SubscriptionStatusBar({
   return (
     <div
       dir="rtl"
-      className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
+      className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-slate-300"
     >
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
-          {badge.label}
-        </span>
-        {planId ? (
-          <span className="text-slate-600">
-            الباقة: <strong className="text-slate-900">{planId}</strong>
-          </span>
-        ) : null}
-        <span className="text-slate-600">
-          المتبقي:{" "}
-          <strong className="text-slate-900">
-            {remainingDays !== null ? `${remainingDays} يوم` : "—"}
-          </strong>
-        </span>
-        <span className="text-slate-600">
-          ينتهي في: <strong className="text-slate-900">{formatDateAr(endsAt)}</strong>
-        </span>
-      </div>
-
+      <span
+        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
+      >
+        {badge.label}
+      </span>
+      <span className="font-semibold text-slate-200">
+        {remainingDays !== null ? `${remainingDays}ي` : "—"}
+      </span>
       {onOpenSubscription ? (
         <button
           type="button"
           onClick={onOpenSubscription}
-          className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+          className="rounded-md border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-700"
         >
-          إدارة الباقة والتجديد
+          الباقة
         </button>
       ) : null}
     </div>

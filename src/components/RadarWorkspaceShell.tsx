@@ -41,7 +41,7 @@ const NAV_ITEMS: Array<{
   fr: string;
   showOrdersBadge?: boolean;
 }> = [
-  { key: "dashboard", ar: "لوحة التحكم", fr: "Tableau de bord" },
+  { key: "dashboard", ar: "لوحة القيادة", fr: "Tableau de bord" },
   { key: "orders", ar: "الطلبات الحية", fr: "Commandes", showOrdersBadge: true },
   { key: "deliveries", ar: "شركات التوصيل", fr: "Livraison" },
   { key: "stats", ar: "رادار الولايات", fr: "Statistiques" },
@@ -54,8 +54,8 @@ const NAV_ITEMS: Array<{
 const PERIODS: Array<{ key: WorkspacePeriodKey; ar: string; fr: string }> = [
   { key: "today", ar: "اليوم", fr: "Aujourd'hui" },
   { key: "yesterday", ar: "أمس", fr: "Hier" },
-  { key: "week", ar: "آخر 7 أيام", fr: "7 derniers jours" },
-  { key: "month", ar: "آخر 30 يوماً", fr: "30 derniers jours" },
+  { key: "week", ar: "7 أيام", fr: "7j" },
+  { key: "month", ar: "30 يوماً", fr: "30j" },
 ];
 
 export default function RadarWorkspaceShell({
@@ -84,7 +84,7 @@ export default function RadarWorkspaceShell({
       ? currentItem.ar
       : currentItem.fr
     : isAr
-      ? "لوحة التحكم"
+      ? "لوحة القيادة"
       : "Tableau de bord";
 
   return (
@@ -103,7 +103,7 @@ export default function RadarWorkspaceShell({
               : "-translate-x-full"
         }`}
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800/80 px-4 py-3.5">
           <div className="min-w-0">
             <div className="truncate text-sm font-extrabold text-white">
               {brandName}
@@ -169,21 +169,21 @@ export default function RadarWorkspaceShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 border-b border-slate-800/90 bg-[#101319]/95 backdrop-blur">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="flex items-center justify-between gap-2 px-4 py-2 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
                 aria-label={isAr ? "فتح القائمة" : "Ouvrir le menu"}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800 lg:hidden"
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-200 hover:bg-slate-800 lg:hidden"
               >
                 ☰
               </button>
               <div className="min-w-0">
-                <h1 className="truncate text-sm font-extrabold text-white sm:text-base">
+                <h1 className="truncate text-sm font-extrabold text-white">
                   {brandName} — {isAr ? "إدارة طلبات COD" : "Gestion COD"}
                 </h1>
-                <p className="text-[11px] text-slate-400">
+                <p className="truncate text-[11px] text-slate-400">
                   {isAr
                     ? `لوحة التحكم والتدفق المالي المباشر • ${currentLabel}`
                     : `Tableau de bord en direct • ${currentLabel}`}
@@ -191,7 +191,7 @@ export default function RadarWorkspaceShell({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {onSearchChange && (
                 <input
                   type="search"
@@ -200,14 +200,14 @@ export default function RadarWorkspaceShell({
                   placeholder={
                     isAr
                       ? "ابحث عن طلب، زبون، أو رقم تتبع..."
-                      : "Rechercher commande, client..."
+                      : "Rechercher..."
                   }
-                  className="w-48 rounded-lg border border-slate-700/90 bg-[#161a23] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none sm:w-64"
+                  className="hidden w-44 rounded-lg border border-slate-700/90 bg-[#161a23] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/60 focus:outline-none md:block xl:w-56"
                 />
               )}
 
               {syncStatusText && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">
+                <span className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 sm:inline-flex">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   {syncStatusText}
                 </span>
@@ -217,28 +217,28 @@ export default function RadarWorkspaceShell({
                 <button
                   type="button"
                   onClick={onToggleLang}
-                  className="rounded-lg border border-slate-700 bg-[#161a23] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
+                  className="shrink-0 rounded-lg border border-slate-700 bg-[#161a23] px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
                 >
-                  {isAr ? "Français" : "العربية"}
+                  {isAr ? "FR" : "AR"}
                 </button>
               )}
 
               {subscriptionSlot && (
-                <div className="flex items-center rounded-xl border border-slate-700/80 bg-[#161b26] px-2.5 py-1 text-xs text-slate-200 [&_*]:!bg-transparent [&_*]:!text-slate-200">
+                <div className="flex shrink-0 items-center rounded-lg border border-slate-700/80 bg-[#161b26] px-2 py-1">
                   {subscriptionSlot}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 px-4 py-2 sm:px-6">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 px-4 py-1.5 sm:px-6">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
               {PERIODS.map((p) => (
                 <button
                   key={p.key}
                   type="button"
                   onClick={() => onChangePeriod(p.key)}
-                  className={`rounded-lg border px-3 py-1 text-xs font-bold transition ${
+                  className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                     period === p.key
                       ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
                       : "border-slate-800 bg-[#151922] text-slate-400 hover:border-slate-700 hover:text-slate-200"
@@ -253,9 +253,9 @@ export default function RadarWorkspaceShell({
               <button
                 type="button"
                 onClick={onOpenFilter}
-                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-500"
               >
-                {isAr ? "تصفية متقدمة" : "Filtrer"}
+                {isAr ? "+ إضافة طلب جديد" : "+ Nouvelle commande"}
               </button>
             )}
           </div>

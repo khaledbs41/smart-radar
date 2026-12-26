@@ -528,7 +528,7 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const [savingReturnFee, setSavingReturnFee] = useState(false);
   const [deliverySettings] = useState<MerchantSettings["carrierConfigs"]>([]);
   const [settingsKey, setSettingsKey] = useState("");
-  const [ordersViewMode, setOrdersViewMode] = useState<"board" | "table">("board");
+  const [ordersViewMode, setOrdersViewMode] = useState<"board" | "table">("table");
   const [showCarrierSettings, setShowCarrierSettings] = useState(false);
   const [showMerchantSettings, setShowMerchantSettings] = useState(false);
   const [savingBlacklist, setSavingBlacklist] = useState(false);
@@ -1641,8 +1641,8 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="text-sm font-bold text-white">{lang === "ar" ? "لوحة حالات الطلبات" : "Tableau des statuts"}</div>
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => setOrdersViewMode("board")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${ordersViewMode === "board" ? "bg-indigo-600 border-indigo-400 text-white" : "bg-[#11141b] border-slate-700 text-slate-300"}`}>{lang === "ar" ? "أعمدة" : "Colonnes"}</button>
                     <button type="button" onClick={() => setOrdersViewMode("table")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${ordersViewMode === "table" ? "bg-indigo-600 border-indigo-400 text-white" : "bg-[#11141b] border-slate-700 text-slate-300"}`}>{lang === "ar" ? "جدول" : "Tableau"}</button>
+                    <button type="button" onClick={() => setOrdersViewMode("board")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${ordersViewMode === "board" ? "bg-indigo-600 border-indigo-400 text-white" : "bg-[#11141b] border-slate-700 text-slate-300"}`}>{lang === "ar" ? "أعمدة" : "Colonnes"}</button>
                   </div>
                 </div>
 
