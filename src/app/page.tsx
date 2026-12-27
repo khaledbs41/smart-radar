@@ -1499,191 +1499,123 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
 
             {showDetailedStats && carrierStats.length > 0 && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-xl bg-[#11141b] border border-slate-800 p-4 space-y-3">
-                  <div className="text-sm font-semibold text-white">{t.carrierPerf}</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {carrierStats.map((st) => (
-                      <button key={st.name} type="button" onClick={() => setCarrierFilter(carrierFilter === st.name ? "ALL" : st.name)} className="text-start rounded-lg bg-slate-950 hover:bg-slate-800/70 border border-slate-800 p-3 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-sm text-sky-400">{st.name}</span>
-                          <span className="text-xs text-slate-300">{st.count} {t.ordersWord}</span>
-                        </div>
-                        <div className="text-xs text-slate-400">{st.totalDzd.toLocaleString("en-US")} DZD</div>
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="text-amber-400">{t.returnedWord}: {st.returns}</span>
-                          <span className={isCarrierReady(st.name) ? "text-emerald-400" : "text-slate-500"}>{isCarrierReady(st.name) ? t.configuredBadge : t.notConfiguredBadge}</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <OrdersCompactToolbar
+          lang={lang}
+          showBackToDashboard={true}
+          onBackToDashboard={() => setActiveNav("dashboard")}
+          quickFilter={searchTerm}
+          onQuickFilterChange={setSearchTerm}
+          carrierFilter={carrierFilter === "ALL" ? "all" : carrierFilter}
+          carriers={activeCarriers}
+          onCarrierChange={(v) => setCarrierFilter(v === "all" ? "ALL" : v)}
+          statusFilter={
+            statusFilter === "CONFIRMED"
+              ? "confirmed"
+              : statusFilter === "SHIPPED"
+                ? "shipping"
+                : statusFilter === "CANCELLED" || statusFilter === "RETURNED"
+                  ? "cancelled"
+                  : "all"
+          }
+          onStatusChange={(v) => {
+            if (v === "all") setStatusFilter("ALL");
+            else if (v === "confirmed") setStatusFilter("CONFIRMED");
+            else if (v === "shipping") setStatusFilter("SHIPPED");
+            else setStatusFilter("CANCELLED");
+          }}
+          counts={{
+            all: orders.length,
+            confirmed: orders.filter((o) => o.status === "CONFIRMED").length,
+            shipping: orders.filter((o) => o.status === "SHIPPED").length,
+            cancelled: orders.filter((o) => o.status === "CANCELLED" || o.status === "RETURNED").length,
+          }}
+          onAddOrder={() => setShowManualOrderForm((v) => !v)}
+        />
 
-                {wilayaStats.length > 0 && (
-                  <div className="rounded-xl bg-[#11141b] border border-slate-800 p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-semibold text-white">{t.wilayaRadar}</div>
-                      {wilayaFilter !== null && (
-                        <button type="button" onClick={() => setWilayaFilter(null)} className="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">{t.clearWilaya} ({wilayaFilter})</button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {wilayaStats.slice(0, 6).map((ws) => {
-                        const active = wilayaFilter === ws.code;
-                        return (
-                          <button key={ws.code} type="button" onClick={() => setWilayaFilter(active ? null : ws.code)} className={`text-start rounded-lg p-3 space-y-1 border ${active ? "bg-indigo-950/60 border-indigo-500" : "bg-slate-950 hover:bg-slate-800/70 border-slate-800"}`}>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-sm text-white">{ws.code} - {ws.name}</span>
-                              <span className="text-xs text-slate-300">{ws.count} {t.ordersWord}</span>
-                            </div>
-                            <div className="text-[11px] text-amber-400">{t.returnedWord}: {ws.returns} ({ws.retDzd.toLocaleString("en-US")} DZD)</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {showManualOrderForm && (
-              <form onSubmit={handleCreateOrder} className="rounded-xl bg-[#11141b] border border-slate-800 p-4 space-y-3">
-                <div className="text-sm font-semibold text-white">{t.newOrder}</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <input required placeholder={t.name} value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <input required type="tel" aria-label={t.phone} aria-describedby={phoneIsBlacklisted ? "blacklisted-phone-warning" : undefined} placeholder={t.phone} value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <input required type="number" min={1} max={69} placeholder={t.wCode} value={wilayaCode} onChange={(e) => { const v = e.target.value; setWilayaCode(v); const found = WILAYAS_DZ[Number(v)]; if (found) setWilayaName(lang === "ar" ? found.ar : found.fr); }} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <input required placeholder={t.wName} value={wilayaName} onChange={(e) => setWilayaName(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <input placeholder={t.commune} value={communeName} onChange={(e) => setCommuneName(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <input required placeholder={t.product} value={productSummary} onChange={(e) => setProductSummary(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <input required type="number" placeholder={t.amount} value={totalAmountDzd} onChange={(e) => setTotalAmountDzd(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  <select aria-label={lang === "ar" ? "شركة التوصيل" : "Transporteur"} value={selectedCarrier} onChange={(e) => setSelectedCarrier(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm">
-                    {selectableCarriers.map((carrier) => <option key={carrier} value={carrier}>{carrier}</option>)}
-                    <option value="CUSTOM">{t.customOpt}</option>
-                  </select>
-                  {selectedCarrier === "CUSTOM" && <input required placeholder={t.customCar} value={customCarrier} onChange={(e) => setCustomCarrier(e.target.value)} className="rounded-lg bg-slate-950 border border-amber-500/60 px-3 py-2 text-sm" />}
-                  <input placeholder={t.tracking} value={trackingCode} onChange={(e) => setTrackingCode(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                </div>
-                {phoneIsBlacklisted && <p id="blacklisted-phone-warning" role="alert" className="rounded-lg border border-rose-700 bg-rose-950 px-4 py-3 text-sm text-rose-200">{lang === "ar" ? "تنبيه: رقم الهاتف مدرج في القائمة السوداء لهذا المتجر." : "Attention : ce numéro figure sur la liste noire."}</p>}
-                {chosenCarrierSettings && <p className="text-sm text-slate-300">{chosenCarrierSettings.defaultFeeDzd.toLocaleString("en-US")} DZD</p>}
-                <button type="submit" disabled={submitting} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium">{submitting ? t.saving : t.save}</button>
-              </form>
-            <OrdersCompactToolbar
-              lang={lang}
-              showBackToDashboard={activeNav !== "dashboard"}
-              onBackToDashboard={() => setActiveNav("dashboard")}
-              quickFilter={searchTerm}
-              onQuickFilterChange={setSearchTerm}
-              carrierFilter={carrierFilter === "ALL" ? "all" : carrierFilter}
-              carriers={activeCarriers}
-              onCarrierChange={(v) => setCarrierFilter(v === "all" ? "ALL" : v)}
-              statusFilter={
-                statusFilter === "CONFIRMED"
-                  ? "confirmed"
-                  : statusFilter === "SHIPPED"
-                    ? "shipping"
-                    : statusFilter === "CANCELLED" || statusFilter === "RETURNED"
-                      ? "cancelled"
-                      : "all"
-              }
-              onStatusChange={(v) => {
-                if (v === "all") setStatusFilter("ALL");
-                else if (v === "confirmed") setStatusFilter("CONFIRMED");
-                else if (v === "shipping") setStatusFilter("SHIPPED");
-                else setStatusFilter("CANCELLED");
+        {undoToast && (
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-amber-950/70 border border-amber-600/70 px-4 py-3 text-sm text-amber-100">
+            <span>
+              {lang === "ar"
+                ? `تم نقل "${undoToast.customerName}" إلى ${statusLabel(undoToast.toStatus, lang)}.`
+                : `"${undoToast.customerName}" déplacé vers ${statusLabel(undoToast.toStatus, lang)}.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const current = undoToast;
+                clearUndoTimer();
+                setUndoToast(null);
+                void handleKanbanStatusChange(current.orderId, current.fromStatus, { isUndo: true });
               }}
-              counts={{
-                all: orders.length,
-                confirmed: orders.filter((o) => o.status === "CONFIRMED").length,
-                shipping: orders.filter((o) => o.status === "SHIPPED").length,
-                cancelled: orders.filter((o) => o.status === "CANCELLED" || o.status === "RETURNED").length,
-              }}
-              onAddOrder={() => setShowManualOrderForm((v) => !v)}
-            />
+              className="rounded bg-amber-500 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            >
+              {lang === "ar" ? "تراجع" : "Annuler"}
+            </button>
+          </div>
+        )}
 
-            {undoToast && (
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-amber-950/70 border border-amber-600/70 px-4 py-3 text-sm text-amber-100">
-                <span>
-                  {lang === "ar"
-                    ? `تم نقل "${undoToast.customerName}" إلى ${statusLabel(undoToast.toStatus, lang)}.`
-                    : `"${undoToast.customerName}" déplacé vers ${statusLabel(undoToast.toStatus, lang)}.`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const current = undoToast;
-                    clearUndoTimer();
-                    setUndoToast(null);
-                    void handleKanbanStatusChange(current.orderId, current.fromStatus, { isUndo: true });
-                  }}
-                  className="rounded bg-amber-500 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-amber-400"
-                >
-                  {lang === "ar" ? "تراجع" : "Annuler"}
-                </button>
-              </div>
-            )}
+        {successMsg && <div className="rounded-lg bg-emerald-950/60 border border-emerald-700 px-4 py-3 text-sm text-emerald-200">{successMsg}</div>}
+        {errorMsg && <div className="rounded-lg bg-rose-950/60 border border-rose-700 px-4 py-3 text-sm text-rose-200">{errorMsg}</div>}
 
-            {successMsg && <div className="rounded-lg bg-emerald-950/60 border border-emerald-700 px-4 py-3 text-sm text-emerald-200">{successMsg}</div>}
-            {errorMsg && <div className="rounded-lg bg-rose-950/60 border border-rose-700 px-4 py-3 text-sm text-rose-200">{errorMsg}</div>}
-
-            {loading ? (
-              <div className="rounded-xl bg-[#11141b] border border-slate-800 p-8 text-center text-slate-400">{t.loading}</div>
-            ) : ordersViewMode === "board" ? (
-              <OrdersKanbanBoard
-                lang={lang}
-                orders={boardOrders}
-                updatingOrderId={updatingId}
-                onStatusChange={(orderId, nextStatus: KanbanOrderStatus) => { void handleKanbanStatusChange(orderId, nextStatus); }}
-              />
-            ) : (
-              <OrdersReferenceTable
-                lang={lang}
-                rows={filteredOrders.map((o): ReferenceOrderRow => ({
-                  id: o.id,
-                  customerName: o.customerName,
-                  customerPhone: o.customerPhone,
-                  wilayaLabel: `${o.wilayaCode} - ${o.wilayaName}`,
-                  carrierName: o.carrierName || "-",
-                  amountDzd: Number(o.totalAmountDzd || 0),
-                  orderStatusLabel: statusLabel(o.status, lang),
-                  deliveryStatusLabel:
-                    o.status === "SHIPPED"
-                      ? lang === "ar" ? "تم الشحن" : "Expédié"
-                      : o.status === "DELIVERED"
-                        ? lang === "ar" ? "تم التسليم" : "Livré"
-                        : o.status === "CONFIRMED"
-                          ? lang === "ar" ? "قيد المعالجة" : "En traitement"
-                          : statusLabel(o.status, lang),
-                  rawStatus: o.status,
-                }))}
-                selectedIds={selectedIds}
-                onToggleSelect={(id) =>
-                  setSelectedIds((prev) =>
-                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                  )
-                }
-                onToggleAll={() =>
-                  setSelectedIds((prev) =>
-                    prev.length === filteredOrders.length ? [] : filteredOrders.map((o) => o.id)
-                  )
-                }
-                onWhatsApp={(row) => {
-                  const phone = (row.customerPhone || "").replace(/\D/g, "");
-                  if (phone) window.open(`https://wa.me/${phone}`, "_blank");
-                }}
-                onCall={(row) => {
-                  if (row.customerPhone) window.location.href = `tel:${row.customerPhone}`;
-                }}
-                onEdit={(row) => {
-                  const found = orders.find((o) => o.id === row.id);
-                  if (found) setExpandedOrderId(found.id);
-                }}
-                onPrint={() => window.print()}
-                onManage={(row) => {
-                  const found = orders.find((o) => o.id === row.id);
-                  if (found) setExpandedOrderId(found.id);
-                }}
-              />
-            )}
+        {loading ? (
+          <div className="rounded-xl bg-[#11141b] border border-slate-800 p-8 text-center text-slate-400">{t.loading}</div>
+        ) : ordersViewMode === "board" ? (
+          <OrdersKanbanBoard
+            lang={lang}
+            orders={boardOrders}
+            updatingOrderId={updatingId}
+            onStatusChange={(orderId, nextStatus: KanbanOrderStatus) => { void handleKanbanStatusChange(orderId, nextStatus); }}
+          />
+        ) : (
+          <OrdersReferenceTable
+            lang={lang}
+            rows={filtered.map((o): ReferenceOrderRow => ({
+              id: o.id,
+              customerName: o.customerName,
+              customerPhone: o.customerPhone,
+              wilayaLabel: `${o.wilayaCode} - ${o.wilayaName}`,
+              carrierName: o.carrierName || "-",
+              amountDzd: Number(o.totalAmountDzd || 0),
+              orderStatusLabel: statusLabel(o.status, lang),
+              deliveryStatusLabel:
+                o.status === "SHIPPED"
+                  ? lang === "ar" ? "تم الشحن" : "Expédié"
+                  : o.status === "DELIVERED"
+                    ? lang === "ar" ? "تم التسليم" : "Livré"
+                    : o.status === "CONFIRMED"
+                      ? lang === "ar" ? "قيد المعالجة" : "En traitement"
+                      : statusLabel(o.status, lang),
+              rawStatus: o.status,
+            }))}
+            selectedIds={selectedIds}
+            onToggleSelect={(id) =>
+              setSelectedIds((prev) =>
+                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+              )
+            }
+            onToggleAll={() =>
+              setSelectedIds((prev) =>
+                prev.length === filtered.length ? [] : filtered.map((o) => o.id)
+              )
+            }
+            onWhatsApp={(row) => {
+              const phone = (row.customerPhone || "").replace(/\D/g, "");
+              if (phone) window.open(`https://wa.me/${phone}`, "_blank");
+            }}
+            onCall={(row) => {
+              if (row.customerPhone) window.location.href = `tel:${row.customerPhone}`;
+            }}
+            onEdit={(row) => {
+              const found = orders.find((o) => o.id === row.id);
+              if (found) setExpandedOrderId(found.id);
+            }}
+            onPrint={() => window.print()}
+            onManage={(row) => {
+              const found = orders.find((o) => o.id === row.id);
+              if (found) setExpandedOrderId(found.id);
+            }}
+          />
+        )}
               </div>
             )}
           </div>
