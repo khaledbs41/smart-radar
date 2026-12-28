@@ -1,4 +1,6 @@
-﻿"use client";
+"use client";
+import type { ReferenceOrderRow } from "@/components/OrdersReferenceTable";
+import WorkspaceSectionRouter from "@/components/WorkspaceSectionRouter";
 import CodAnalyticsRow from "@/components/CodAnalyticsRow";
 import RadarWorkspaceShell, {
   type WorkspaceNavKey,
@@ -1226,7 +1228,66 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
     return periodOrders.filter((o) => filteredIds.has(o.id) || o.id === updatingId || recentSet.has(o.id));
   }, [periodOrders, filteredIds, updatingId, recentlyMovedIds]);
 
-  const allFilteredSelected = filtered.length > 0 && filtered.every((o) => selectedIds.includes(o.id));
+const handleDeliveryStatusChange = useCallback(
+async (orderId: string, nextDeliveryStatus: string) => {
+  setUpdatingId(orderId);
+  try {
+    const secret = webhookSecret || initialStoreSecret || "";
+    const res = await fetch("/api/orders", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...(secret ? { "x-store-secret": secret } : {}),
+      },
+      body: JSON.stringify({ orderId, deliveryStatus: nextDeliveryStatus }),
+    });
+    if (res.ok) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? ({ ...o, deliveryStatus: nextDeliveryStatus } as typeof o)
+            : o
+        )
+      );
+    }
+  } finally {
+    setUpdatingId(null);
+  }
+},
+[webhookSecret, initialStoreSecret]
+);
+
+const referenceOrderRows: ReferenceOrderRow[] = useMemo(
+() =>
+  filtered.map((order) => {
+    const currentCarrier = cleanCarrierLabel(
+      carrierDraft[order.id] ?? order.carrierName ?? ""
+    );
+    const deliveryRaw =
+      (order as { deliveryStatus?: string }).deliveryStatus ||
+      order.status ||
+      "PROCESSING";
+
+    return {
+      id: order.id,
+      customerName: order.customerName,
+      phone: order.customerPhone,
+      wilayaCity: `${order.wilayaCode} - ${order.wilayaName}${
+        order.communeName ? ` (${order.communeName})` : ""
+      }`,
+      carrierName: currentCarrier || "Yalidine Express",
+      totalAmountLabel: `${order.totalAmountDzd.toLocaleString("en-US")} DZD`,
+      status: order.status,
+      statusLabel: statusLabel(order.status, lang),
+      deliveryStatus: deliveryRaw,
+      deliveryStatusLabel: deliveryRaw,
+      selected: selectedIds.includes(order.id),
+    };
+  }),
+[filtered, carrierDraft, lang, selectedIds]
+);
+
+const allFilteredSelected = filtered.length > 0 && filtered.every((o) => selectedIds.includes(o.id));
   function toggleSelectAllFiltered() {
     if (allFilteredSelected) setSelectedIds((prev) => prev.filter((id) => !filtered.some((o) => o.id === id)));
     else setSelectedIds((prev) => Array.from(new Set([...prev, ...filtered.map((o) => o.id)])));
@@ -1312,8 +1373,8 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
           searchQuery={searchTerm}
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
-          storeName={activeStoreName}
-          managerName={activeStoreName ? (lang === "ar" ? "مدير المتجر" : "Gérant" ) : undefined}
+         managerName={activeStoreName ? (lang === "ar" ? "أحمد محمد" : "Ahmed") : undefined}
+         
           onOpenFilter={() => setShowManualOrderForm((v) => !v)}
           subscriptionSlot={
             <SubscriptionStatusBar
