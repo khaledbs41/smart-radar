@@ -1,4 +1,5 @@
 "use client";
+import { StoreConnectCard } from "@/components/StoreConnectCard";
 import OrdersReferenceTable, {
   type ReferenceOrderRow,
 } from "@/components/OrdersReferenceTable";
@@ -1519,37 +1520,20 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
               </form>
             )}
 
-            {showWebhookPanel && (
-              <div className="rounded-xl bg-[#11141b] border border-cyan-700/60 p-4 space-y-3">
-                <div>
-                  <div className="text-sm font-semibold text-white">{t.webhookTitle}</div>
-                  <div className="text-xs text-slate-400">{t.webhookSub}</div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">{t.webhookUrlLabel}</label>
-                    <input readOnly value={webhookUrlState} className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-cyan-300" />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">{t.webhookKeyLabel}</label>
-                    <input value={webhookSecret} disabled={showMerchantSettings} onChange={(e) => setWebhookSecret(e.target.value)} className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button type="button" onClick={() => void handleCopyText(webhookUrlState)} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-cyan-200">{t.copyBtn} URL</button>
-                  <button type="button" onClick={() => void handleCopyText(webhookSecret)} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-cyan-200">{t.copyBtn} Secret</button>
-                </div>
-                <div className="space-y-1 pt-2">
-                  <div className="text-xs text-slate-400">{t.payloadHint}</div>
-                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-3 text-[11px] text-emerald-300 overflow-x-auto" dir="ltr">{`{\n  "storeSecret": "${webhookSecret}",\n  "customerName": "",\n  "customerPhone": "",\n  "wilayaCode": "",\n  "wilayaName": "",\n  "communeName": "",\n  "productSummary": "",\n  "totalAmountDzd": "",\n  "carrierName": "",\n  "trackingCode": ""\n}`}</pre>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <button type="button" onClick={handleGenerateStoreSecret} disabled={showMerchantSettings} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-700/60 text-cyan-200 text-sm font-medium disabled:opacity-50">{t.generateSecretBtn}</button>
-                  <button type="button" disabled={testingWebhook} onClick={() => void handleTestStoreWebhook()} className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-sm font-medium">{testingWebhook ? t.testingWebhook : t.testWebhookBtn}</button>
-                </div>
-              </div>
-            )}
-
+        {showWebhookPanel && (
+        <StoreConnectCard
+          webhookUrl={webhookUrlState}
+          storeSecret={webhookSecret}
+          environment="LIVE"
+          isConnected={orders.length > 0}
+          lastReceivedAt={
+            orders[0]?.createdAt ? String(orders[0].createdAt) : null
+          }
+          activeCarrierName={selectedCarrier || null}
+          onSendTestOrder={handleTestStoreWebhook}
+          onRotateSecret={handleGenerateStoreSecret}
+        />
+      )}
             {showDetailedStats && carrierStats.length > 0 && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-xl bg-[#11141b] border border-slate-800 p-4 space-y-3">
