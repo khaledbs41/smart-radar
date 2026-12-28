@@ -1372,8 +1372,50 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
           managerName={activeStoreName ? (lang === "ar" ? "أحمد محمد" : "Ahmed") : undefined}
-          onOpenFilter={() => setShowManualOrderForm((v) => !v)}
-          subscriptionSlot={
+onOpenFilter={() => setShowManualOrderForm((v) => !v)}
+      toolbarSlot={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void loadOrders()}
+            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            {t.refresh}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            {t.exportCsv} ({filtered.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWebhookPanel((v) => !v)}
+            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            {t.webhookBtn}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCarrierSettings((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            <span>{t.carrierSettingsBtn}</span>
+            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+              {readyApiCount}
+            </span>
+          </button>
+          <a
+            href="/register"
+            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            {lang === "ar" ? "حساب وتجربة 7 أيام" : "Compte & Essai 7j"}
+          </a>
+        </div>
+      }
+    
+      subscriptionSlot={
             <SubscriptionStatusBar
               key={subscriptionRefreshKey}
               storeSecret={webhookSecret || initialStoreSecret}
@@ -1406,23 +1448,6 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
                   <div>
                     <h2 className="text-base font-bold text-white">{t.title}</h2>
                     <p className="text-xs text-slate-400">{t.sub}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a href="/register" className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-500">
-                      {lang === "ar" ? "حساب وتجربة 7 أيام" : "Compte & Essai 7j"}
-                    </a>
-                    <button type="button" onClick={() => setShowCarrierSettings((v) => !v)} className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium">
-                      {t.carrierSettingsBtn} ({readyApiCount})
-                    </button>
-                    <button type="button" onClick={() => setShowWebhookPanel((v) => !v)} className="px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium">
-                      {t.webhookBtn}
-                    </button>
-                    <button type="button" onClick={handleExportCsv} className="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium">
-                      {t.exportCsv} ({filtered.length})
-                    </button>
-                    <button type="button" onClick={() => void loadOrders()} className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium">
-                      {t.refresh}
-                    </button>
                   </div>
                 </div>
 

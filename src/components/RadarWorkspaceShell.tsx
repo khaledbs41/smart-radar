@@ -33,6 +33,7 @@ export type RadarWorkspaceShellProps = {
   managerName?: string;
   ordersCount?: number;
   subscriptionSlot?: React.ReactNode;
+  toolbarSlot?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -74,10 +75,13 @@ export default function RadarWorkspaceShell({
   managerName,
   ordersCount,
   subscriptionSlot,
+  toolbarSlot,
   children,
 }: RadarWorkspaceShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const isAr = lang === "ar";
+  const cleanManagerName = managerName?.trim() || "";
+  const cleanStoreName = storeName?.trim() || "";
 
   return (
     <div
@@ -143,14 +147,14 @@ export default function RadarWorkspaceShell({
           <div className="flex items-center justify-between rounded-lg px-2 py-1 text-xs">
             <div className="min-w-0">
               <div className="truncate font-bold text-white">
-                {managerName || (isAr ? "أحمد محمد" : "Ahmed")}
+                {cleanManagerName || (isAr ? "حساب التاجر" : "Compte")}
               </div>
               <div className="text-[10px] text-slate-400">
                 {isAr ? "مدير المتجر" : "Gérant"}
               </div>
             </div>
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[11px] font-bold text-slate-200">
-              {(managerName || "أ").slice(0, 1)}
+              {(cleanManagerName || (isAr ? "ح" : "C")).slice(0, 1)}
             </span>
           </div>
           <button
@@ -159,7 +163,7 @@ export default function RadarWorkspaceShell({
             className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-[#161b25] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-slate-700"
           >
             <span className="truncate">
-              {storeName || (isAr ? "متجر الجزائر COD" : "Boutique COD")}
+              {cleanStoreName || (isAr ? "إضافة متجر" : "Ajouter boutique")}
             </span>
             <span className="text-[10px] text-slate-400">▾</span>
           </button>
@@ -241,7 +245,7 @@ export default function RadarWorkspaceShell({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-slate-800/70 px-4 py-2 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 px-4 py-2 sm:px-6">
             <div className="flex items-center gap-1.5 overflow-x-auto">
               {PERIODS.map((p) => (
                 <button
@@ -259,15 +263,18 @@ export default function RadarWorkspaceShell({
               ))}
             </div>
 
-            {onOpenFilter && (
-              <button
-                type="button"
-                onClick={onOpenFilter}
-                className="shrink-0 rounded-lg bg-[#16a34a] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#15803d]"
-              >
-                {isAr ? "+ إضافة طلب جديد" : "+ Nouvelle commande"}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {toolbarSlot}
+              {onOpenFilter && (
+                <button
+                  type="button"
+                  onClick={onOpenFilter}
+                  className="shrink-0 rounded-lg bg-[#16a34a] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#15803d]"
+                >
+                  {isAr ? "+ إضافة طلب جديد" : "+ Nouvelle commande"}
+                </button>
+              )}
+            </div>
           </div>
         </header>
 

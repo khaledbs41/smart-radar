@@ -11,7 +11,9 @@ type MerchantRow = Record<string, unknown>;
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const storeName = String(body.storeName ?? "").trim();
+    const rawStoreName = String(body.storeName ?? "").trim();
+    const storeName = rawStoreName || null;
+
     const identifierRaw = String(
       body.identifier ?? body.email ?? body.phone ?? ""
     ).trim();
@@ -44,8 +46,6 @@ export async function POST(req: NextRequest) {
     }
 
     const storeSecret = generateStoreSecret();
-    const resolvedStoreName =
-      storeName || (isEmail ? normId.split("@")[0] : `متجر ${normId}`);
     const resolvedEmail = isEmail
       ? normId
       : `${normId || "merchant"}@smart-radar.local`;
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     const merchant = (await prisma.merchant.create({
       data: {
         storeSecret,
-        storeName: resolvedStoreName,
+        storeName,
         email: resolvedEmail,
         phone: resolvedPhone,
         subscriptionStatus: "TRIAL",
@@ -81,7 +81,10 @@ export async function POST(req: NextRequest) {
         merchant: {
           id,
           storeSecret,
-          storeName: String(merchant.storeName ?? resolvedStoreName),
+          storeName:
+            typeof merchant.storeName === "string" && merchant.storeName.trim()
+              ? merchant.storeName.trim()
+              : null,
           email: isEmail ? normId : null,
           phone: resolvedPhone,
           subscriptionStatus: String(merchant.subscriptionStatus ?? "TRIAL"),

@@ -6,7 +6,7 @@ import Link from "next/link";
 type MerchantInfo = {
   id: string;
   storeSecret: string;
-  storeName: string;
+  storeName: string | null;
   email: string | null;
   phone: string | null;
   subscriptionStatus: string;
@@ -34,10 +34,15 @@ export default function RegisterAndSubscriptionPage() {
     setLoadingRegister(true);
 
     try {
+      const normalizedStoreName = storeName.trim();
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storeName, identifier, password }),
+        body: JSON.stringify({
+          storeName: normalizedStoreName || null,
+          identifier,
+          password,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data?.merchant) {
@@ -46,7 +51,10 @@ export default function RegisterAndSubscriptionPage() {
 
       setMerchant(data.merchant);
       if (data.merchant.storeSecret) {
-        localStorage.setItem("smart_radar_store_secret", data.merchant.storeSecret);
+        localStorage.setItem(
+          "smart_radar_store_secret",
+          data.merchant.storeSecret
+        );
       }
       setMessage(
         "تم إنشاء الحساب وتفعيل التجربة المجانية لمدة 7 أيام بنجاح."
@@ -93,6 +101,8 @@ export default function RegisterAndSubscriptionPage() {
     }
   }
 
+  const displayStoreName = merchant?.storeName?.trim() || "غير محدد بعد";
+
   return (
     <main
       dir="rtl"
@@ -105,7 +115,7 @@ export default function RegisterAndSubscriptionPage() {
               حساب المتجر وتجربة 7 أيام مجانية
             </h1>
             <p className="text-xs text-slate-400">
-              ابدأ متجرك بدون تعقيد ثم فعّل باقة الاشتراك عند الحاجة
+              افتح حسابك أولاً، ويمكنك إضافة أو تعديل اسم المتجر لاحقاً
             </p>
           </div>
           <Link
@@ -119,13 +129,13 @@ export default function RegisterAndSubscriptionPage() {
         <form onSubmit={handleRegister} className="space-y-4">
           <div>
             <label className="mb-1 block text-sm text-slate-300">
-              اسم المتجر
+              اسم المتجر (اختياري)
             </label>
             <input
               type="text"
               value={storeName}
               onChange={(e) => setStoreName(e.target.value)}
-              placeholder="مثال: متجر النور COD"
+              placeholder="اكتب اسم متجرك الفعلي إن أردت"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
             />
           </div>
@@ -139,7 +149,7 @@ export default function RegisterAndSubscriptionPage() {
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="0550000000 أو store@example.com"
+              placeholder="البريد الإلكتروني أو رقم الهاتف"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500"
             />
           </div>
@@ -164,7 +174,9 @@ export default function RegisterAndSubscriptionPage() {
             disabled={loadingRegister}
             className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
           >
-            {loadingRegister ? "جاري إنشاء الحساب..." : "إنشاء الحساب وبدء التجربة"}
+            {loadingRegister
+              ? "جاري إنشاء الحساب..."
+              : "إنشاء الحساب وبدء التجربة"}
           </button>
         </form>
 
@@ -174,10 +186,13 @@ export default function RegisterAndSubscriptionPage() {
             className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4"
           >
             <div className="text-sm font-semibold text-emerald-400">
-              المتجر: {merchant.storeName} — الحالة: {merchant.subscriptionStatus}
+              المتجر: {displayStoreName} — الحالة: {merchant.subscriptionStatus}
             </div>
             <div className="text-xs text-slate-400">
-              مفتاح المتجر: <span className="font-mono text-slate-200">{merchant.storeSecret}</span>
+              مفتاح المتجر:{" "}
+              <span className="font-mono text-slate-200">
+                {merchant.storeSecret}
+              </span>
             </div>
             <input
               type="text"
