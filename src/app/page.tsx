@@ -1610,11 +1610,9 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
               if (found) setExpandedOrderId(found.id);
             }}
             onPrint={() => window.print()}
-            onManage={(row) => {
-              const found = orders.find((o) => o.id === row.id);
-              if (found) setExpandedOrderId(found.id);
-            }}
-          />
+            onManage={(row) => { const found = orders.find((o) => o.id === row.id); if (found) setExpandedOrderId(found.id); }}
+                onStatusChange={(orderId, nextStatus) => { void handleKanbanStatusChange(orderId, nextStatus as KanbanOrderStatus); }}
+              />
         )}
               </div>
             )}
@@ -1624,5 +1622,6 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
     </div>
   );
 }
+
 
 
