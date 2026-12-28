@@ -146,13 +146,53 @@ async function findMerchantBySecret(secret: string) {
   const clean = secret.trim();
   if (!clean) return null;
 
+  // 1. مطابقة مباشرة حسب id أو storeName
+  const direct = await prisma.merchant.findFirst({
+    where: {
+      OR: [{ id: clean }, { storeName: clean }],
+    },
+    select: {
+      id: true,
+      storeName: true,
+      carrierConfigs: true,
+    },
+  });
+  if (direct) return direct;
+
+  // 2. بحث في JSON عبر raw query (بدون حد 50 سجل)
+  try {
+    const rawMatches = await prisma.$queryRaw<
+      Array<{ id: string; storeName: string; carrierConfigs: unknown }>
+    >`
+      SELECT "id", "storeName", "carrierConfigs"
+      FROM "Merchant"
+      WHERE "id" = ${clean}
+         OR "storeName" = ${clean}
+         OR "carrierConfigs"::text ILIKE ${"%" + clean + "%"}
+         OR COALESCE("settingsJson"::text, '') ILIKE ${"%" + clean + "%"}
+      LIMIT 10
+    `;
+    const matched = rawMatches.find((m) => {
+      if (m.id === clean || m.storeName === clean) return true;
+      const parsed = parseJsonObj(m.carrierConfigs);
+      const storeSettingsObj = parseJsonObj(parsed.storeSettings);
+      return (
+        parsed.storeSecret === clean || storeSettingsObj.storeSecret === clean
+      );
+    });
+    if (matched) return matched;
+  } catch {
+    // fallback إذا اختلف مخطط الأعمدة
+  }
+
+  // 3. احتياطي أخير على عينة أوسع
   const list = await prisma.merchant.findMany({
     select: {
       id: true,
       storeName: true,
       carrierConfigs: true,
     },
-    take: 50,
+    take: 250,
   });
 
   return (
