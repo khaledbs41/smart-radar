@@ -22,13 +22,16 @@ type Props = {
   selectedIds: string[];
   onToggleSelect: (id: string) => void;
   onToggleAll: () => void;
+  onStatusChange?: (id: string, nextStatus: string) => void | Promise<void>;
+  onDeliveryStatusChange?: (id: string, nextDeliveryStatus: string) => void | Promise<void>;
   quickFilter: string;
   onQuickFilterChange: (v: string) => void;
   carrierFilter: string;
   carriers: string[];
   onCarrierChange: (v: string) => void;
   statusFilter: "all" | "confirmed" | "shipping" | "cancelled";
-  onStatusChange: (v: "all" | "confirmed" | "shipping" | "cancelled") => void;
+  onStatusChangeFilter?: (v: "all" | "confirmed" | "shipping" | "cancelled") => void;
+  onStatusChangeTab?: (v: "all" | "confirmed" | "shipping" | "cancelled") => void;
   counts: SectionCounts;
   onAddOrder: () => void;
   onWhatsApp: (row: ReferenceOrderRow) => void;
@@ -56,13 +59,16 @@ export default function WorkspaceSectionRouter({
   selectedIds,
   onToggleSelect,
   onToggleAll,
+  onStatusChange,
+  onDeliveryStatusChange,
   quickFilter,
   onQuickFilterChange,
   carrierFilter,
   carriers,
   onCarrierChange,
   statusFilter,
-  onStatusChange,
+  onStatusChangeFilter,
+  onStatusChangeTab,
   counts,
   onAddOrder,
   onWhatsApp,
@@ -82,6 +88,7 @@ export default function WorkspaceSectionRouter({
 }: Props) {
   const isAr = lang === "ar";
   const isDashboard = activeNav === "dashboard";
+  const handleFilterStatus = onStatusChangeFilter ?? onStatusChangeTab ?? (() => {});
 
   const toolbar = (
     <OrdersCompactToolbar
@@ -94,8 +101,26 @@ export default function WorkspaceSectionRouter({
       carriers={carriers}
       onCarrierChange={onCarrierChange}
       statusFilter={statusFilter}
-      onStatusChange={onStatusChange}
+      onStatusChange={handleFilterStatus}
       counts={counts}
+      onAddOrder={onAddOrder}
+    />
+  );
+
+  const tableNode = (
+    <OrdersReferenceTable
+      rows={tableRows}
+      lang={lang}
+      selectedIds={selectedIds}
+      onToggleSelect={onToggleSelect}
+      onToggleAll={onToggleAll}
+      onStatusChange={onStatusChange}
+      onDeliveryStatusChange={onDeliveryStatusChange}
+      onWhatsApp={onWhatsApp}
+      onCall={onCall}
+      onEdit={onEdit}
+      onPrint={onPrint}
+      onManage={onManage}
       onAddOrder={onAddOrder}
     />
   );
@@ -129,22 +154,7 @@ export default function WorkspaceSectionRouter({
             {isAr ? "أعمدة" : "Colonnes"}
           </button>
         </div>
-        {viewMode === "board" && kanbanSlot ? (
-          kanbanSlot
-        ) : (
-          <OrdersReferenceTable
-            rows={tableRows}
-            lang={lang}
-            selectedIds={selectedIds}
-            onToggleSelect={onToggleSelect}
-            onToggleAll={onToggleAll}
-            onWhatsApp={onWhatsApp}
-            onCall={onCall}
-            onEdit={onEdit}
-            onPrint={onPrint}
-            onManage={onManage}
-          />
-        )}
+        {viewMode === "board" && kanbanSlot ? kanbanSlot : tableNode}
       </div>
     );
   }
@@ -153,23 +163,7 @@ export default function WorkspaceSectionRouter({
     <div className="space-y-4">
       {toolbar}
 
-      {activeNav === "orders" &&
-        (viewMode === "board" && kanbanSlot ? (
-          kanbanSlot
-        ) : (
-          <OrdersReferenceTable
-            rows={tableRows}
-            lang={lang}
-            selectedIds={selectedIds}
-            onToggleSelect={onToggleSelect}
-            onToggleAll={onToggleAll}
-            onWhatsApp={onWhatsApp}
-            onCall={onCall}
-            onEdit={onEdit}
-            onPrint={onPrint}
-            onManage={onManage}
-          />
-        ))}
+      {activeNav === "orders" && (viewMode === "board" && kanbanSlot ? kanbanSlot : tableNode)}
 
       {activeNav === "deliveries" &&
         (deliveriesSlot ?? <CodAnalyticsRow orders={orders} lang={lang} />)}

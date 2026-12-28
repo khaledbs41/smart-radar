@@ -64,6 +64,10 @@ function normalizeOrderRow(row: OrderRow): OrderRow {
         ? ""
         : String(row.wilayaCode),
     productSummary,
+    deliveryStatus:
+      typeof row.deliveryStatus === "string" && row.deliveryStatus.trim()
+        ? row.deliveryStatus.trim()
+        : "PROCESSING",
     carrierName:
       typeof row.carrierName === "string" && row.carrierName.trim()
         ? row.carrierName.trim()
@@ -125,9 +129,7 @@ async function resolveDefaultCarrierForMerchant(
         return anyCarrier.carrierName.trim();
       }
     }
-  } catch {
-    // تجاهل إذا لم يكن الجدول موجوداً
-  }
+  } catch {}
 
   try {
     const merchantRows = await prisma.$queryRaw<Array<OrderRow>>`
@@ -155,9 +157,7 @@ async function resolveDefaultCarrierForMerchant(
         }
       }
     }
-  } catch {
-    // تجاهل خطأ القراءة من إعدادات التاجر
-  }
+  } catch {}
 
   return "Yalidine";
 }
@@ -249,13 +249,9 @@ export async function POST(req: NextRequest) {
         VALUES (${merchantId}, ${"متجر جديد"}, ${fallbackEmail}, ${"STARTER"}, NOW(), NOW())
         ON CONFLICT ("id") DO NOTHING
       `;
-    } catch {
-      // تجاهل إذا كان جدول Merchant مختلفاً أو السجل موجوداً
-    }
+    } catch {}
 
-    const safeWilayaCode = Number.isNaN(wilayaCode)
-      ? 41
-      : Math.trunc(wilayaCode);
+    const safeWilayaCode = Number.isNaN(wilayaCode) ? 41 : Math.trunc(wilayaCode);
     const safeAmount = Math.trunc(totalAmountDzd);
     const safeUnitPrice = Number.isNaN(unitPriceDzd)
       ? safeAmount
@@ -294,6 +290,7 @@ export async function POST(req: NextRequest) {
     addField("shippingFeeDzd", shippingFeeDzd);
     addField("totalAmountDzd", safeAmount);
     addField("status", "PENDING_CONFIRMATION", "OrderStatus");
+    addField("deliveryStatus", "PROCESSING");
     addField("riskScore", risk.riskScore);
     addField("riskLevel", risk.riskLevel, "RiskLevel");
     addField("recoveryAttempts", 0);
@@ -310,10 +307,7 @@ export async function POST(req: NextRequest) {
     }
 
     const sql = `INSERT INTO "Order" (${colList.join(", ")}) VALUES (${valList.join(", ")}) RETURNING *`;
-    const rows = await prisma.$queryRawUnsafe<Array<OrderRow>>(
-      sql,
-      ...params
-    );
+    const rows = await prisma.$queryRawUnsafe<Array<OrderRow>>(sql, ...params);
 
     return NextResponse.json(
       { merchantId, order: normalizeOrderRow(rows[0] ?? { id: orderId }) },
@@ -367,9 +361,7 @@ export async function PATCH(req: NextRequest) {
       (incAttempt ? 1 : 0);
 
     const rawWilayaCode = Number(cur.wilayaCode || 41);
-    const safeWilayaCode = Number.isNaN(rawWilayaCode)
-      ? 41
-      : Math.trunc(rawWilayaCode);
+    const safeWilayaCode = Number.isNaN(rawWilayaCode) ? 41 : Math.trunc(rawWilayaCode);
     const currentTotal = Number(cur.totalAmountDzd || 0);
     const safeTotal = Number.isNaN(currentTotal) ? 0 : Math.trunc(currentTotal);
 
@@ -378,6 +370,15 @@ export async function PATCH(req: NextRequest) {
       typeof body.status === "string" && body.status.trim()
         ? body.status.trim()
         : currentStatus;
+
+    const currentDeliveryStatus =
+      typeof cur.deliveryStatus === "string" && cur.deliveryStatus.trim()
+        ? cur.deliveryStatus.trim()
+        : "PROCESSING";
+    const nextDeliveryStatus =
+      typeof body.deliveryStatus === "string" && body.deliveryStatus.trim()
+        ? body.deliveryStatus.trim()
+        : currentDeliveryStatus;
 
     const currentCarrier =
       typeof cur.carrierName === "string" ? cur.carrierName : null;
@@ -458,6 +459,7 @@ export async function PATCH(req: NextRequest) {
     };
 
     addSet("status", nextStatus, "OrderStatus");
+    addSet("deliveryStatus", nextDeliveryStatus);
     addSet("carrierName", nextCarrier);
     addSet("trackingCode", nextTracking);
     addSet("deliveryNote", nextDeliveryNote);
@@ -492,6 +494,7 @@ export async function PATCH(req: NextRequest) {
         ...cur,
         id: orderId,
         status: nextStatus,
+        deliveryStatus: nextDeliveryStatus,
         carrierName: nextCarrier,
         trackingCode: nextTracking,
         ...(nextReturnFee !== undefined
@@ -533,9 +536,7 @@ export async function PATCH(req: NextRequest) {
       error?: string;
     } = {
       attempted: false,
-      status: statusChanged
-        ? "not_triggered_status"
-        : "status_unchanged",
+      status: statusChanged ? "not_triggered_status" : "status_unchanged",
     };
 
     if (statusChanged && triggerStatuses.has(normalizedStatus)) {
@@ -548,7 +549,6 @@ export async function PATCH(req: NextRequest) {
           status: "skipped_missing_env",
           error: `Missing env: WHATSAPP_QR_API_URL=${hasApiUrl}, WHATSAPP_QR_TOKEN=${hasApiToken}`,
         };
-        console.warn("[WhatsApp PATCH] Skipped:", whatsappDebug);
       } else {
         whatsappDebug = { attempted: true, status: "sending" };
         try {
@@ -563,78 +563,57 @@ export async function PATCH(req: NextRequest) {
               LIMIT 1
             `;
             storeName = merchantRows[0]?.storeName?.trim() || undefined;
-          } catch {
-            // نكمل الإرسال من متغيرات البيئة حتى لو اختلف شكل جدول Merchant
-          }
-
-          const customerPhone = String(
-            updatedOrder.customerPhone ?? cur.customerPhone ?? ""
-          ).trim();
-          const customerName = String(
-            updatedOrder.customerName ?? cur.customerName ?? ""
-          ).trim();
-          const productSummaryVal = String(
-            updatedOrder.productSummary ?? cur.productSummary ?? ""
-          ).trim();
-          const quantityVal =
-            Number(updatedOrder.quantity ?? cur.quantity ?? 1) || 1;
-          const amountRaw = Number(
-            updatedOrder.totalAmountDzd ?? cur.totalAmountDzd ?? 0
-          );
-          const totalAmountVal =
-            Number.isNaN(amountRaw) || amountRaw <= 0 ? undefined : amountRaw;
-          const wilayaNameVal = String(
-            updatedOrder.wilayaName ?? cur.wilayaName ?? ""
-          ).trim();
-          const communeVal = String(
-            updatedOrder.commune ?? cur.commune ?? ""
-          ).trim();
-          const carrierNameVal = String(
-            updatedOrder.carrierName ?? cur.carrierName ?? ""
-          ).trim();
-          const trackingCodeVal = String(
-            updatedOrder.trackingCode ?? cur.trackingCode ?? ""
-          ).trim();
-          const deliveryNoteVal = String(
-            updatedOrder.deliveryNote ?? cur.deliveryNote ?? ""
-          ).trim();
+          } catch {}
 
           await sendOrderWhatsAppNotification({
-            customerPhone,
-            customerName,
+            customerPhone: String(
+              updatedOrder.customerPhone ?? cur.customerPhone ?? ""
+            ).trim(),
+            customerName: String(
+              updatedOrder.customerName ?? cur.customerName ?? ""
+            ).trim(),
             orderId,
             status: normalizedStatus,
             event: outcomeVal,
             locale: localeVal,
             storeName,
-            productSummary: productSummaryVal || undefined,
-            quantity: quantityVal,
-            totalAmountDzd: totalAmountVal,
-            wilayaName: wilayaNameVal || undefined,
-            commune: communeVal || undefined,
-            carrierName: carrierNameVal || undefined,
-            trackingCode: trackingCodeVal || undefined,
-            deliveryNote: deliveryNoteVal || undefined,
+            productSummary:
+              String(
+                updatedOrder.productSummary ?? cur.productSummary ?? ""
+              ).trim() || undefined,
+            quantity: Number(updatedOrder.quantity ?? cur.quantity ?? 1) || 1,
+            totalAmountDzd:
+              Number(updatedOrder.totalAmountDzd ?? cur.totalAmountDzd ?? 0) > 0
+                ? Number(updatedOrder.totalAmountDzd ?? cur.totalAmountDzd ?? 0)
+                : undefined,
+            wilayaName:
+              String(
+                updatedOrder.wilayaName ?? cur.wilayaName ?? ""
+              ).trim() || undefined,
+            commune:
+              String(updatedOrder.commune ?? cur.commune ?? "").trim() ||
+              undefined,
+            carrierName:
+              String(
+                updatedOrder.carrierName ?? cur.carrierName ?? ""
+              ).trim() || undefined,
+            trackingCode:
+              String(
+                updatedOrder.trackingCode ?? cur.trackingCode ?? ""
+              ).trim() || undefined,
+            deliveryNote:
+              String(
+                updatedOrder.deliveryNote ?? cur.deliveryNote ?? ""
+              ).trim() || undefined,
           });
 
           whatsappDebug = { attempted: true, status: "sent" };
-          console.log("[WhatsApp PATCH] Sent:", {
-            orderId,
-            status: normalizedStatus,
-          });
         } catch (waError) {
-          const errText =
-            waError instanceof Error ? waError.message : String(waError);
           whatsappDebug = {
             attempted: true,
             status: "failed",
-            error: errText,
+            error: waError instanceof Error ? waError.message : String(waError),
           };
-          console.error("[WhatsApp PATCH] Failed:", {
-            orderId,
-            status: normalizedStatus,
-            error: errText,
-          });
         }
       }
     }
