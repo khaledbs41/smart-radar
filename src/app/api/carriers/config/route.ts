@@ -210,7 +210,8 @@ async function findMerchantBySecret(secret: string) {
 async function syncConfigsToMerchantJson(
   merchantId: string,
   currentRaw: unknown,
-  config: SavedCarrierConfig
+  config: SavedCarrierConfig,
+  fallbackStoreSecret?: string
 ) {
   const existingList = readMerchantConfigsFromJson(currentRaw, merchantId);
   const filtered = existingList.filter(
@@ -223,17 +224,55 @@ async function syncConfigsToMerchantJson(
   );
 
   const currentObj = parseJsonObj(currentRaw);
+  const storeSettingsObj = parseJsonObj(currentObj.storeSettings);
+
+  let dbSecret: string | undefined;
+  try {
+    const currentMerchant = await prisma.merchant.findUnique({
+      where: { id: merchantId },
+      select: { storeSecret: true },
+    });
+    if (
+      typeof currentMerchant?.storeSecret === "string" &&
+      currentMerchant.storeSecret.trim()
+    ) {
+      dbSecret = currentMerchant.storeSecret.trim();
+    }
+  } catch {
+    // تجاهل في حال عدم وجود العمود في نسخة schema
+  }
+
+  const safeSecret =
+    dbSecret ||
+    (typeof currentObj.storeSecret === "string" &&
+      currentObj.storeSecret.trim()) ||
+    (typeof storeSettingsObj.storeSecret === "string" &&
+      storeSettingsObj.storeSecret.trim()) ||
+    (fallbackStoreSecret && fallbackStoreSecret.trim()) ||
+    undefined;
+
   const nextPayload = {
     ...currentObj,
+    ...(safeSecret ? { storeSecret: safeSecret } : {}),
     carriers: nextList,
   };
 
-  await prisma.merchant.update({
-    where: { id: merchantId },
-    data: {
-      carrierConfigs: nextPayload as never,
-    },
-  });
+  try {
+    await prisma.merchant.update({
+      where: { id: merchantId },
+      data: {
+        carrierConfigs: nextPayload as never,
+        ...(safeSecret ? { storeSecret: safeSecret } : {}),
+      },
+    });
+  } catch {
+    await prisma.merchant.update({
+      where: { id: merchantId },
+      data: {
+        carrierConfigs: nextPayload as never,
+      },
+    });
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -398,7 +437,8 @@ export async function POST(req: NextRequest) {
     await syncConfigsToMerchantJson(
       merchant.id,
       merchant.carrierConfigs,
-      normalized
+      normalized,
+      storeSecret
     );
 
     return NextResponse.json({ config: normalized }, { status: 200 });
