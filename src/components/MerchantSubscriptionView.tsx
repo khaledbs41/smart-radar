@@ -80,6 +80,15 @@ function getStatusMeta(status?: string | null) {
       barClass: "from-amber-400 via-orange-400 to-yellow-300",
     };
   }
+  if (code === "EXPIRED") {
+    return {
+      code,
+      label: "منتهي الصلاحية",
+      dotClass: "bg-rose-400 shadow-[0_0_12px_rgba(251,113,133,0.9)]",
+      pillClass: "border-rose-400/35 bg-rose-500/15 text-rose-200",
+      barClass: "from-rose-500 via-orange-500 to-amber-400",
+    };
+  }
   return {
     code,
     label: "فترة تجريبية",
@@ -101,10 +110,10 @@ function formatDateLabel(raw?: string | null, fallback = "—"): string {
 }
 
 export default function MerchantSubscriptionView({
-  status = "ACTIVE",
-  planId = "1M",
-  remainingDays = 30,
-  expiresAtLabel = "20 جانفي 2027",
+  status = "TRIAL",
+  planId = "PRO_TRIAL_7D",
+  remainingDays = 0,
+  expiresAtLabel = "—",
   fullName = DEFAULT_FULL_NAME,
   ccpAccount = DEFAULT_CCP,
   ripNumber = DEFAULT_RIP,
@@ -117,7 +126,7 @@ export default function MerchantSubscriptionView({
   onOpenOnlineCheckout,
 }: MerchantSubscriptionViewProps) {
   const [liveStatus, setLiveStatus] = useState<string>(status || "TRIAL");
-  const [livePlanId, setLivePlanId] = useState<string>(planId || "1M");
+  const [livePlanId, setLivePlanId] = useState<string>(planId || "PRO_TRIAL_7D");
   const [liveRemainingDays, setLiveRemainingDays] = useState<number>(remainingDays ?? 0);
   const [liveExpiresLabel, setLiveExpiresLabel] = useState<string>(expiresAtLabel || "—");
   const [liveFullName, setLiveFullName] = useState<string>(fullName || DEFAULT_FULL_NAME);
@@ -154,7 +163,9 @@ export default function MerchantSubscriptionView({
       const sub = data.subscription;
       if (!sub) return;
 
-      if (sub.status) setLiveStatus(sub.status);
+      const normalizedStatus = (sub.status || "TRIAL").toUpperCase();
+      setLiveStatus(normalizedStatus);
+
       if (sub.planId) {
         setLivePlanId(sub.planId);
         const upper = sub.planId.toUpperCase() as PlanId;
@@ -167,6 +178,8 @@ export default function MerchantSubscriptionView({
       }
       if (sub.expiresAt) {
         setLiveExpiresLabel(formatDateLabel(sub.expiresAt, expiresAtLabel || "—"));
+      } else if (normalizedStatus === "TRIAL") {
+        setLiveExpiresLabel(expiresAtLabel || "—");
       }
 
       const ps = sub.platformSettings;
