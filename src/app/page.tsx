@@ -1210,7 +1210,7 @@ const activeStoreName = useMemo(() => {
     return { totalMatches: matches.length, prevReturns: matches.filter((m) => m.id !== order.id && m.status === "RETURNED").length, isRepeat: matches.length > 1 };
   }
 
- const matchesQuickStatus = (st: string) => {
+const matchesQuickStatus = (st: string) => {
   const v = (st || "").toUpperCase();
   if (statusFilter === "ALL") return true;
   if (statusFilter === "CONFIRMED") return v.includes("CONFIRM");
@@ -1230,7 +1230,12 @@ const filtered = periodOrders.filter((o) => {
   const hist = getCustomerHistory(o);
   return okS && okR && okSt && okC && okW && (!repeatOnly || hist.isRepeat || hist.prevReturns > 0);
 });
-
+const guardedOrdersCount = useMemo(() => {
+  return periodOrders.filter((o) => {
+    const h = getCustomerHistory(o);
+    return h.isRepeat || h.prevReturns > 0 || o.riskLevel === "HIGH";
+  }).length;
+}, [periodOrders, orders, blacklist]);
   const filteredIds = useMemo(() => new Set(filtered.map((o) => o.id)), [filtered]);
   const boardOrders = useMemo(() => {
     const recentSet = new Set(recentlyMovedIds);
@@ -1660,6 +1665,17 @@ showHeaderAddOrderButton={false}
                   <button type="button" onClick={() => setStatusFilter(statusFilter === "PENDING_CONFIRMATION" ? "ALL" : "PENDING_CONFIRMATION")} className={`px-3 py-1 rounded-lg text-xs border ${statusFilter === "PENDING_CONFIRMATION" ? "bg-amber-600 border-amber-400 text-white font-medium" : "bg-slate-950 hover:bg-slate-800 border-amber-700/60 text-amber-200"}`}>
                     {statusFilter === "PENDING_CONFIRMATION" ? t.allQuickFilter : `${t.pendingQuickFilter} (${pendingCount})`}
                   </button>
+                  <button
+  type="button"
+  onClick={() => setRepeatOnly((prev) => !prev)}
+  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+    repeatOnly
+      ? "border-amber-400 bg-amber-500/20 text-amber-200"
+      : "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+  }`}
+>
+  حارس الوهمي والمكرر: {guardedOrdersCount}
+</button>
                 </div>
 
                 {selectedIds.length > 0 && (

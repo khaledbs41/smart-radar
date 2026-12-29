@@ -10,6 +10,7 @@ export type SubscriptionPlanCard = {
   days: number;
   priceDzd: number;
   badge?: string;
+  limits?: string;
 };
 
 export type MerchantSubscriptionViewProps = {
@@ -48,10 +49,36 @@ type SubscriptionApiResponse = {
 };
 
 const DEFAULT_PLANS: SubscriptionPlanCard[] = [
-  { id: "1M", title: "شهري", days: 30, priceDzd: 2500 },
-  { id: "3M", title: "3 أشهر", days: 90, priceDzd: 6500, badge: "الأكثر طلباً" },
-  { id: "6M", title: "6 أشهر", days: 180, priceDzd: 12000 },
-  { id: "1Y", title: "سنوي", days: 365, priceDzd: 22000, badge: "أفضل قيمة" },
+  {
+    id: "1M",
+    title: "شهري",
+    days: 30,
+    priceDzd: 2500,
+    limits: "1,000 طلب • شركة شحن • حارس أساسي",
+  },
+  {
+    id: "3M",
+    title: "3 أشهر",
+    days: 90,
+    priceDzd: 6500,
+    badge: "الأكثر طلباً",
+    limits: "3,000 طلب • 3 شركات • كشف المكرر",
+  },
+  {
+    id: "6M",
+    title: "6 أشهر",
+    days: 180,
+    priceDzd: 12000,
+    limits: "10,000 طلب • شحن غير محدود • تحليلات",
+  },
+  {
+    id: "1Y",
+    title: "سنوي",
+    days: 365,
+    priceDzd: 22000,
+    badge: "أفضل قيمة",
+    limits: "غير محدود • أولوية دعم • حماية كاملة",
+  },
 ];
 
 const DEFAULT_FULL_NAME = "خالد بوصيود";
@@ -228,6 +255,8 @@ export default function MerchantSubscriptionView({
     return Math.min(100, Math.max(0, Math.round((liveRemainingDays / total) * 100)));
   }, [livePlanId, livePlans, liveRemainingDays]);
 
+  const isStoreReady = Boolean(storeTitle.trim());
+
   async function copyText(value: string, key: "ccp" | "rip" | "secret") {
     if (!value) return;
     try {
@@ -276,16 +305,17 @@ export default function MerchantSubscriptionView({
     else onBackToPlatform?.();
   }
 
-  function handleProofClick() {
-    setFeedback(null);
-    if (onOpenProofModal) onOpenProofModal(selectedPlan.id);
-    else setProofModalOpen(true);
-  }
-
   function handleCheckoutClick() {
     setFeedback(null);
-    if (onOpenOnlineCheckout) onOpenOnlineCheckout(selectedPlan.id);
-    else setProofModalOpen(true);
+    if (onOpenOnlineCheckout) {
+      onOpenOnlineCheckout(selectedPlan.id);
+      return;
+    }
+    if (onOpenProofModal) {
+      onOpenProofModal(selectedPlan.id);
+      return;
+    }
+    setProofModalOpen(true);
   }
 
   async function handleSubmitProof(e: React.FormEvent) {
@@ -413,6 +443,34 @@ export default function MerchantSubscriptionView({
       {/* Store Tab */}
       {tab === "store" && (
         <form onSubmit={(e) => void handleSaveStore(e)} className="space-y-5 p-6">
+          {/* 3-Step Onboarding Strip */}
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-800/80 bg-[#090c12] p-3 text-[11px]">
+            <div className="flex items-center gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 font-bold text-emerald-300">
+                1
+              </span>
+              <span className="truncate font-semibold text-white">تسمية المتجر</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-bold ${
+                  isStoreReady
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                2
+              </span>
+              <span className="truncate font-semibold text-slate-300">ربط فوري</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-800 font-bold text-slate-400">
+                3
+              </span>
+              <span className="truncate font-semibold text-slate-300">تأكيد وشحن</span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300">اسم المتجر</label>
@@ -448,7 +506,7 @@ export default function MerchantSubscriptionView({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/90 pt-4">
             <span className="text-xs text-slate-400">
-              تشمل تجربة 7 أيام مجانية تلقائياً عند الحفظ.
+              0٪ عمولة على المبيعات • تجربة 7 أيام مجانية تلقائياً.
             </span>
             <button
               type="submit"
@@ -515,6 +573,11 @@ export default function MerchantSubscriptionView({
                       {plan.priceDzd.toLocaleString("ar-DZ")}{" "}
                       <span className="text-[11px] font-normal text-slate-400">دج</span>
                     </div>
+                    {plan.limits && (
+                      <p className="mt-2 line-clamp-2 text-[10px] leading-relaxed text-slate-400">
+                        {plan.limits}
+                      </p>
+                    )}
                   </button>
                 );
               })}
@@ -529,7 +592,7 @@ export default function MerchantSubscriptionView({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-400">CCP</div>
-                <div dir="ltr" className="mt-1 truncate font-mono text-xs text-slate-200">
+                <div dir="ltr" className="mt-1 truncate text-right font-mono text-xs text-slate-200">
                   {liveCcp}
                 </div>
               </div>
@@ -544,7 +607,7 @@ export default function MerchantSubscriptionView({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-400">RIP</div>
-                <div dir="ltr" className="mt-1 truncate font-mono text-xs text-slate-200">
+                <div dir="ltr" className="mt-1 truncate text-right font-mono text-xs text-slate-200">
                   {liveRip}
                 </div>
               </div>
@@ -561,17 +624,10 @@ export default function MerchantSubscriptionView({
           <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-800/90 pt-4">
             <button
               type="button"
-              onClick={handleProofClick}
-              className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
-            >
-              رفع وصل ({formatDzd(selectedPlan.priceDzd)})
-            </button>
-            <button
-              type="button"
               onClick={handleCheckoutClick}
               className="rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
-              دفع إلكتروني
+              دفع إلكتروني ({formatDzd(selectedPlan.priceDzd)})
             </button>
           </div>
         </div>
