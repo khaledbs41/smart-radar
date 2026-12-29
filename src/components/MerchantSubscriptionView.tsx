@@ -27,7 +27,7 @@ export type MerchantSubscriptionViewProps = {
   onBackToDashboard?: () => void;
   onBackToPlatform?: () => void;
   onSubmitted?: () => void;
-  onStoreSaved?: (newStoreName: string) => void;
+  onStoreSaved?: (newStoreName: string, newSecret?: string) => void;
   onOpenProofModal?: (selectedPlanId: PlanId) => void;
   onOpenOnlineCheckout?: (selectedPlanId: PlanId) => void;
 };
@@ -85,6 +85,9 @@ const DEFAULT_FULL_NAME = "خالد بوصيود";
 const DEFAULT_CCP = "10838498 clé 64";
 const DEFAULT_RIP = "00799999001083849882";
 
+const STORAGE_SECRET_KEY = "smart_radar_store_secret";
+const STORAGE_NAME_KEY = "smart_radar_store_name";
+
 function formatDzd(amount: number): string {
   return `${Math.round(amount).toLocaleString("ar-DZ")} دج`;
 }
@@ -134,6 +137,13 @@ function formatDateLabel(raw?: string | null, fallback = "—"): string {
   });
 }
 
+function generateStoreSecret(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `sr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  }
+  return `sr_${Math.random().toString(36).slice(2, 14)}`;
+}
+
 export default function MerchantSubscriptionView({
   status = "TRIAL",
   planId = "PRO_TRIAL_7D",
@@ -166,6 +176,7 @@ export default function MerchantSubscriptionView({
   );
 
   const [storeTitle, setStoreTitle] = useState<string>(storeName || "");
+  const [secretInput, setSecretInput] = useState<string>(storeSecret || "");
   const [savingStore, setSavingStore] = useState(false);
 
   const [selectedPlanId, setSelectedPlanId] = useState<PlanId>("3M");
@@ -180,16 +191,32 @@ export default function MerchantSubscriptionView({
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
-    if (storeName) setStoreTitle((prev) => prev || storeName);
+    if (storeName) {
+      setStoreTitle((prev) => prev || storeName);
+    } else if (typeof window !== "undefined") {
+      const savedName = window.localStorage.getItem(STORAGE_NAME_KEY);
+      if (savedName) setStoreTitle((prev) => prev || savedName);
+    }
   }, [storeName]);
 
+  useEffect(() => {
+    if (storeSecret) {
+      setSecretInput(storeSecret);
+    } else if (typeof window !== "undefined") {
+      const savedSecret = window.localStorage.getItem(STORAGE_SECRET_KEY);
+      if (savedSecret) setSecretInput((prev) => prev || savedSecret);
+    }
+  }, [storeSecret]);
+
+  const activeSecret = (secretInput || storeSecret || "").trim();
+
   const fetchSubscriptionState = useCallback(async () => {
-    if (!storeSecret) return;
+    if (!activeSecret) return;
     try {
       const res = await fetch(
-        `/api/subscription?storeSecret=${encodeURIComponent(storeSecret)}`,
+        `/api/subscription?storeSecret=${encodeURIComponent(activeSecret)}`,
         {
-          headers: { "x-store-secret": storeSecret },
+          headers: { "x-store-secret": activeSecret },
           cache: "no-store",
         }
       );
@@ -229,7 +256,7 @@ export default function MerchantSubscriptionView({
     } catch {
       // keep state
     }
-  }, [storeSecret, expiresAtLabel]);
+  }, [activeSecret, expiresAtLabel]);
 
   useEffect(() => {
     void fetchSubscriptionState();
@@ -255,7 +282,7 @@ export default function MerchantSubscriptionView({
     return Math.min(100, Math.max(0, Math.round((liveRemainingDays / total) * 100)));
   }, [livePlanId, livePlans, liveRemainingDays]);
 
-  const isStoreReady = Boolean(storeTitle.trim());
+  const isStoreReady = Boolean(storeTitle.trim() && activeSecret);
 
   async function copyText(value: string, key: "ccp" | "rip" | "secret") {
     if (!value) return;
@@ -270,31 +297,51 @@ export default function MerchantSubscriptionView({
 
   async function handleSaveStore(e: React.FormEvent) {
     e.preventDefault();
-    const clean = storeTitle.trim();
-    if (!clean) {
+    const cleanName = storeTitle.trim();
+    const cleanSecret = (secretInput || storeSecret || "").trim() || generateStoreSecret();
+
+    if (!cleanName) {
       setFeedback({ type: "err", text: "أدخل اسم المتجر أولاً." });
       return;
     }
 
+    setSecretInput(cleanSecret);
     setSavingStore(true);
     setFeedback(null);
+
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STORAGE_NAME_KEY, cleanName);
+      window.localStorage.setItem(STORAGE_SECRET_KEY, cleanSecret);
+    }
+
     try {
-      await fetch("/api/merchant-settings", {
+      const res = await fetch("/api/merchant-settings", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(storeSecret ? { "x-store-secret": storeSecret } : {}),
+          "x-store-secret": cleanSecret,
         },
         body: JSON.stringify({
-          storeSecret: storeSecret || undefined,
-          storeName: clean,
+          storeSecret: cleanSecret,
+          storeName: cleanName,
         }),
       });
-      onStoreSaved?.(clean);
-      setFeedback({ type: "ok", text: "تم حفظ المتجر وتفعيل التجربة بنجاح." });
+
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        setFeedback({
+          type: "err",
+          text: errData.error || "تم حفظ المتجر محلياً لكن تعذر مزامنته مع الخادم.",
+        });
+      } else {
+        setFeedback({ type: "ok", text: "تم حفظ المتجر وتفعيل مفتاح الربط بنجاح." });
+      }
+
+      onStoreSaved?.(cleanName, cleanSecret);
+      await fetchSubscriptionState();
     } catch {
-      onStoreSaved?.(clean);
-      setFeedback({ type: "ok", text: "تم حفظ اسم المتجر." });
+      onStoreSaved?.(cleanName, cleanSecret);
+      setFeedback({ type: "ok", text: "تم حفظ اسم المتجر ومفتاح الربط محلياً." });
     } finally {
       setSavingStore(false);
     }
@@ -320,8 +367,8 @@ export default function MerchantSubscriptionView({
 
   async function handleSubmitProof(e: React.FormEvent) {
     e.preventDefault();
-    if (!storeSecret) {
-      setFeedback({ type: "err", text: "مفتاح المتجر غير متوفر." });
+    if (!activeSecret) {
+      setFeedback({ type: "err", text: "أدخل أو ولّد مفتاح الربط أولاً." });
       return;
     }
     if (!paymentReference.trim() && !proofFile) {
@@ -333,7 +380,7 @@ export default function MerchantSubscriptionView({
     setFeedback(null);
     try {
       const formData = new FormData();
-      formData.append("storeSecret", storeSecret);
+      formData.append("storeSecret", activeSecret);
       formData.append("planId", selectedPlan.id);
       formData.append("paymentMethod", "CCP");
       if (paymentReference.trim()) formData.append("paymentReference", paymentReference.trim());
@@ -343,7 +390,7 @@ export default function MerchantSubscriptionView({
 
       const res = await fetch("/api/subscription/proof", {
         method: "POST",
-        headers: { "x-store-secret": storeSecret },
+        headers: { "x-store-secret": activeSecret },
         body: formData,
       });
       const data = (await res.json()) as { error?: string; message?: string };
@@ -478,7 +525,7 @@ export default function MerchantSubscriptionView({
                 type="text"
                 value={storeTitle}
                 onChange={(e) => setStoreTitle(e.target.value)}
-                placeholder="مثال: متجر النخبة"
+                placeholder="مثال: ديزاد شوب"
                 className="w-full rounded-xl border border-slate-800 bg-[#090c12] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -488,14 +535,22 @@ export default function MerchantSubscriptionView({
               <div className="flex gap-2">
                 <input
                   type="text"
-                  readOnly
                   dir="ltr"
-                  value={storeSecret || "—"}
-                  className="w-full rounded-xl border border-slate-800 bg-[#090c12] px-3.5 py-2.5 font-mono text-xs text-slate-300 outline-none"
+                  value={secretInput}
+                  onChange={(e) => setSecretInput(e.target.value)}
+                  placeholder="أدخل المفتاح أو اضغط توليد"
+                  className="w-full rounded-xl border border-slate-800 bg-[#090c12] px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => void copyText(storeSecret || "", "secret")}
+                  onClick={() => setSecretInput(generateStoreSecret())}
+                  className="shrink-0 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  توليد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyText(secretInput, "secret")}
                   className="shrink-0 rounded-xl border border-slate-800 bg-[#131822] px-3 text-xs font-semibold text-slate-200 hover:bg-slate-800"
                 >
                   {copied === "secret" ? "تم ✓" : "نسخ"}
