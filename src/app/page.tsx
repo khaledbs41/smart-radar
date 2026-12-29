@@ -577,26 +577,23 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const undoTimerRef = useRef<number | null>(null);
 
   const t = T[lang];
+const [storeNameOverride, setStoreNameOverride] = useState<string>("");
 
-  const activeStoreName = useMemo(() => {
-    if (typeof window === "undefined") return undefined;
-    try {
-      const directName = localStorage.getItem("smart_radar_store_name");
-      if (directName?.trim()) return directName.trim();
-      const raw = localStorage.getItem("smart_radar_merchant_session");
-      if (raw) {
-        const parsed = JSON.parse(raw) as { storeName?: string; name?: string };
-        if (parsed.storeName?.trim()) return parsed.storeName.trim();
-        if (parsed.name?.trim()) return parsed.name.trim();
-      }
-    } catch {}
-    return webhookSecret.trim()
-      ? lang === "ar"
-        ? "متجر COD نشط"
-        : "Boutique COD"
-      : undefined;
-  }, [lang, webhookSecret, subscriptionRefreshKey]);
-
+const activeStoreName = useMemo(() => {
+  if (storeNameOverride.trim()) return storeNameOverride.trim();
+  if (typeof window === "undefined") return undefined;
+  try {
+    const directName = localStorage.getItem("smart_radar_store_name");
+    if (directName?.trim()) return directName.trim();
+    const raw = localStorage.getItem("smart_radar_merchant_session");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { storeName?: string; name?: string };
+      if (parsed.storeName?.trim()) return parsed.storeName.trim();
+      if (parsed.name?.trim()) return parsed.name.trim();
+    }
+  } catch {}
+  return undefined;
+}, [lang, webhookSecret, subscriptionRefreshKey, storeNameOverride]);
   const clearUndoTimer = useCallback(() => {
     if (undoTimerRef.current !== null) {
       window.clearTimeout(undoTimerRef.current);
@@ -1371,49 +1368,36 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
           searchQuery={searchTerm}
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
-          managerName={activeStoreName ? (lang === "ar" ? "أحمد محمد" : "Ahmed") : undefined}
+         managerName={undefined}
 onOpenFilter={() => setShowManualOrderForm((v) => !v)}
       toolbarSlot={
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void loadOrders()}
-            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            {t.refresh}
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            {t.exportCsv} ({filtered.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowWebhookPanel((v) => !v)}
-            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            {t.webhookBtn}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCarrierSettings((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            <span>{t.carrierSettingsBtn}</span>
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-              {readyApiCount}
-            </span>
-          </button>
-          <a
-            href="/register"
-            className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            {lang === "ar" ? "حساب وتجربة 7 أيام" : "Compte & Essai 7j"}
-          </a>
-        </div>
-      }
+  <div className="flex flex-wrap items-center gap-1.5">
+    <button
+      type="button"
+      onClick={() => void loadOrders()}
+      className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+    >
+      {t.refresh}
+    </button>
+    <button
+      type="button"
+      onClick={handleExportCsv}
+      className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+    >
+      {t.exportCsv} ({filtered.length})
+    </button>
+    <button
+      type="button"
+      onClick={() => setShowCarrierSettings((v) => !v)}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+    >
+      <span>{t.carrierSettingsBtn}</span>
+      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+        {readyApiCount}
+      </span>
+    </button>
+  </div>
+}
     
       subscriptionSlot={
             <SubscriptionStatusBar
@@ -1425,11 +1409,20 @@ onOpenFilter={() => setShowManualOrderForm((v) => !v)}
         >
           <div className="space-y-5 text-slate-100">
             {showSubscriptionView ? (
-              <MerchantSubscriptionView
-                storeSecret={webhookSecret || initialStoreSecret}
-                onBackToPlatform={() => { setShowSubscriptionView(false); setActiveNav("dashboard"); }}
-                onSubmitted={handleSubscriptionSubmitted}
-              />
+             <MerchantSubscriptionView
+  storeSecret={webhookSecret || initialStoreSecret}
+  storeName={activeStoreName || ""}
+  onStoreSaved={(name) => {
+    const clean = name.trim();
+    setStoreNameOverride(clean);
+    if (typeof window !== "undefined" && clean) {
+      localStorage.setItem("smart_radar_store_name", clean);
+    }
+    setSubscriptionRefreshKey((k) => k + 1);
+  }}
+  onBackToPlatform={() => { setShowSubscriptionView(false); setActiveNav("dashboard"); }}
+  onSubmitted={handleSubscriptionSubmitted}
+/>
             ) : showMerchantSettings ? (
               <MerchantSettingsPanel initialSecret={webhookSecret || initialStoreSecret} lang={lang} />
             ) : (
