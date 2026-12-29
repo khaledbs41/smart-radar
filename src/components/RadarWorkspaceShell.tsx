@@ -26,6 +26,7 @@ export type RadarWorkspaceShellProps = {
   period: WorkspacePeriodKey;
   onChangePeriod: (period: WorkspacePeriodKey) => void;
   onOpenFilter?: () => void;
+  showHeaderAddOrderButton?: boolean;
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
   syncStatusText?: string;
@@ -68,6 +69,7 @@ export default function RadarWorkspaceShell({
   period,
   onChangePeriod,
   onOpenFilter,
+  showHeaderAddOrderButton = true,
   searchQuery,
   onSearchChange,
   syncStatusText,
@@ -159,7 +161,10 @@ export default function RadarWorkspaceShell({
           </div>
           <button
             type="button"
-            onClick={() => onSelectNav("subscription")}
+            onClick={() => {
+              onSelectNav("subscription");
+              setSidebarOpen(false);
+            }}
             className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-[#161b25] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-slate-700"
           >
             <span className="truncate">
@@ -265,7 +270,7 @@ export default function RadarWorkspaceShell({
 
             <div className="flex flex-wrap items-center gap-2">
               {toolbarSlot}
-              {onOpenFilter && (
+              {onOpenFilter && showHeaderAddOrderButton && (
                 <button
                   type="button"
                   onClick={onOpenFilter}

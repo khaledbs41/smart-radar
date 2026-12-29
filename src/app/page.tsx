@@ -1210,17 +1210,26 @@ const activeStoreName = useMemo(() => {
     return { totalMatches: matches.length, prevReturns: matches.filter((m) => m.id !== order.id && m.status === "RETURNED").length, isRepeat: matches.length > 1 };
   }
 
-  const periodOrders = orders.filter((o) => matchesPeriod(o.createdAt, period));
-  const filtered = periodOrders.filter((o) => {
-    const q = searchTerm.trim().toLowerCase();
-    const okS = !q || o.customerName.toLowerCase().includes(q) || o.customerPhone.toLowerCase().includes(q) || o.wilayaName.toLowerCase().includes(q) || String(o.wilayaCode).includes(q) || (o.trackingCode || "").toLowerCase().includes(q) || (o.carrierName || "").toLowerCase().includes(q) || o.productSummary.toLowerCase().includes(q);
-    const okR = riskFilter === "ALL" || o.riskLevel === riskFilter;
-    const okSt = statusFilter === "ALL" || o.status === statusFilter;
-    const okC = carrierFilter === "ALL" || (o.carrierName || "") === carrierFilter;
-    const okW = wilayaFilter === null || o.wilayaCode === wilayaFilter;
-    const hist = getCustomerHistory(o);
-    return okS && okR && okSt && okC && okW && (!repeatOnly || hist.isRepeat || hist.prevReturns > 0);
-  });
+ const matchesQuickStatus = (st: string) => {
+  const v = (st || "").toUpperCase();
+  if (statusFilter === "ALL") return true;
+  if (statusFilter === "CONFIRMED") return v.includes("CONFIRM");
+  if (statusFilter === "SHIPPING") return v.includes("SHIP") || v.includes("DELIVER") || v.includes("TRANSIT");
+  if (statusFilter === "CANCELLED") return v.includes("CANCEL") || v.includes("RETURN") || v.includes("ARCHIV");
+  return v === statusFilter.toUpperCase();
+};
+
+const periodOrders = orders.filter((o) => matchesPeriod(o.createdAt, period));
+const filtered = periodOrders.filter((o) => {
+  const q = searchTerm.trim().toLowerCase();
+  const okS = !q || o.customerName.toLowerCase().includes(q) || o.customerPhone.toLowerCase().includes(q);
+  const okR = riskFilter === "ALL" || o.riskLevel === riskFilter;
+  const okSt = matchesQuickStatus(o.status);
+  const okC = carrierFilter === "ALL" || (o.carrierName || "") === carrierFilter;
+  const okW = wilayaFilter === null || o.wilayaCode === wilayaFilter;
+  const hist = getCustomerHistory(o);
+  return okS && okR && okSt && okC && okW && (!repeatOnly || hist.isRepeat || hist.prevReturns > 0);
+});
 
   const filteredIds = useMemo(() => new Set(filtered.map((o) => o.id)), [filtered]);
   const boardOrders = useMemo(() => {
@@ -1369,7 +1378,7 @@ const activeStoreName = useMemo(() => {
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
          managerName={undefined}
-onOpenFilter={() => setShowManualOrderForm((v) => !v)}
+showHeaderAddOrderButton={false}
       toolbarSlot={
   <div className="flex flex-wrap items-center gap-1.5">
     <button
