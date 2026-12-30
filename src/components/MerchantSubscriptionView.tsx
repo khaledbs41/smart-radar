@@ -315,17 +315,17 @@ export default function MerchantSubscriptionView({
     }
 
     try {
-      const res = await fetch("/api/merchant-settings", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-store-secret": cleanSecret,
-        },
-        body: JSON.stringify({
-          storeSecret: cleanSecret,
-          storeName: cleanName,
-        }),
-      });
+    const res = await fetch("/api/settings", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-store-secret": cleanSecret,
+  },
+  body: JSON.stringify({
+    storeSecret: cleanSecret,
+    storeName: cleanName,
+  }),
+});
 
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
