@@ -21,6 +21,17 @@ function pickFirstString(...values: unknown[]): string | null {
   return null;
 }
 
+function extractPrismaErrorInfo(err: unknown): { code?: string; message: string } {
+  if (err && typeof err === "object") {
+    const rec = err as { code?: unknown; message?: unknown };
+    return {
+      code: typeof rec.code === "string" ? rec.code : undefined,
+      message: typeof rec.message === "string" ? rec.message : "خطأ غير معروف في قاعدة البيانات.",
+    };
+  }
+  return { message: "خطأ غير معروف في قاعدة البيانات." };
+}
+
 function buildSubscriptionPayload(
   configs: Record<string, unknown>,
   settings: Record<string, unknown>,
@@ -136,12 +147,13 @@ async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>)
   return prisma.merchant.findFirst({ orderBy: { id: "asc" }, select: merchantSelect });
 }
 
-async function createMerchantIfMissing(params: {
+async function createMerchantOrThrow(params: {
   storeSecret?: string;
   storeName?: string;
   incoming?: Record<string, unknown>;
 }) {
-  const secret = (params.storeSecret || "").trim() || `sr_${crypto.randomBytes(8).toString("hex")}`;
+  const secret =
+    (params.storeSecret || "").trim() || `sr_${crypto.randomBytes(8).toString("hex")}`;
   const cleanName = (params.storeName || "").trim() || "متجر جديد";
   const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -156,37 +168,20 @@ async function createMerchantIfMissing(params: {
     },
   };
 
-  try {
-    return await prisma.merchant.create({
-      data: {
-        storeName: cleanName,
-        storeSecret: secret,
-        subscriptionStatus: "TRIAL",
-        carrierConfigs: initialConfigs as object,
-      },
-      select: merchantSelect,
-    });
-  } catch {
-    return prisma.merchant.findFirst({
-      where: { storeSecret: secret },
-      select: merchantSelect,
-    });
-  }
+  return prisma.merchant.create({
+    data: {
+      storeName: cleanName,
+      storeSecret: secret,
+      subscriptionStatus: "TRIAL",
+      carrierConfigs: initialConfigs as object,
+    },
+    select: merchantSelect,
+  });
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const storeSecret =
-      searchParams.get("storeSecret")?.trim() ||
-      req.headers.get("x-store-secret")?.trim() ||
-      "";
-
-    let merchant = await resolveMerchant(req);
-    if (!merchant && storeSecret) {
-      merchant = await createMerchantIfMissing({ storeSecret });
-    }
-
+    const merchant = await resolveMerchant(req);
     if (!merchant) {
       return NextResponse.json({ error: "لم يتم العثور على المتجر." }, { status: 404 });
     }
@@ -210,8 +205,12 @@ export async function GET(req: NextRequest) {
       settings,
     });
   } catch (err) {
-    console.error("GET /api/settings error:", err);
-    return NextResponse.json({ error: "تعذر قراءة إعدادات المتجر." }, { status: 500 });
+    const info = extractPrismaErrorInfo(err);
+    console.error("GET /api/settings error:", info);
+    return NextResponse.json(
+      { error: "تعذر قراءة إعدادات المتجر.", code: info.code },
+      { status: 500 }
+    );
   }
 }
 
@@ -229,15 +228,11 @@ async function upsertMerchantSettings(req: NextRequest) {
 
   let merchant = await resolveMerchant(req, body);
   if (!merchant) {
-    merchant = await createMerchantIfMissing({
+    merchant = await createMerchantOrThrow({
       storeSecret: resolvedSecret || undefined,
       storeName: asString(incoming.storeName) ?? undefined,
       incoming,
     });
-  }
-
-  if (!merchant) {
-    return NextResponse.json({ error: "تعذر إنشاء أو العثور على المتجر." }, { status: 500 });
   }
 
   const rootConfigs = asRecord(merchant.carrierConfigs);
@@ -287,10 +282,19 @@ export async function POST(req: NextRequest) {
   try {
     return await upsertMerchantSettings(req);
   } catch (err) {
-    console.error("POST /api/settings error:", err);
+    const info = extractPrismaErrorInfo(err);
+    console.error("POST /api/settings error:", info);
+    const status = info.code === "P2002" ? 409 : 500;
     return NextResponse.json(
-      { error: "تعذر حفظ إعدادات المتجر، حاول مرة أخرى." },
-      { status: 500 }
+      {
+        error:
+          info.code === "P2002"
+            ? "مفتاح المتجر مستخدم مسبقاً."
+            : "تعذر حفظ إعدادات المتجر، حاول مرة أخرى.",
+        code: info.code,
+        detail: info.message,
+      },
+      { status }
     );
   }
 }
@@ -299,10 +303,19 @@ export async function PATCH(req: NextRequest) {
   try {
     return await upsertMerchantSettings(req);
   } catch (err) {
-    console.error("PATCH /api/settings error:", err);
+    const info = extractPrismaErrorInfo(err);
+    console.error("PATCH /api/settings error:", info);
+    const status = info.code === "P2002" ? 409 : 500;
     return NextResponse.json(
-      { error: "تعذر حفظ إعدادات المتجر، حاول مرة أخرى." },
-      { status: 500 }
+      {
+        error:
+          info.code === "P2002"
+            ? "مفتاح المتجر مستخدم مسبقاً."
+            : "تعذر حفظ إعدادات المتجر، حاول مرة أخرى.",
+        code: info.code,
+        detail: info.message,
+      },
+      { status }
     );
   }
 }
