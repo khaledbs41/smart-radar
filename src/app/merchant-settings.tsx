@@ -207,6 +207,8 @@ export function MerchantSettings({
           buildDraft(
             {
               ...rawSettings,
+              storeName:
+                String(rawSettings?.storeName ?? payload.storeName ?? "").trim(),
               merchantId:
                 String(rawSettings?.merchantId ?? payload.merchantId ?? "") ||
                 activeSecret,
@@ -269,6 +271,7 @@ export function MerchantSettings({
     const payloadToSave: MerchantSettingsData = {
       ...draft,
       merchantId: resolvedSecret,
+      storeName: String(draft.storeName ?? "").trim(),
       whatsappPhone: formattedPhone,
       whatsappPhoneId: String(draft.whatsappPhoneId ?? "").trim(),
       whatsappAccessToken: String(draft.whatsappAccessToken ?? "").trim(),
@@ -306,9 +309,21 @@ export function MerchantSettings({
         return;
       }
 
-      setDraft(payloadToSave);
+      const savedData: MerchantSettingsData = {
+        ...payloadToSave,
+        merchantId:
+          typeof data.merchantId === "string" && data.merchantId.trim()
+            ? data.merchantId.trim()
+            : payloadToSave.merchantId,
+        storeName:
+          typeof data.storeName === "string" && data.storeName.trim()
+            ? data.storeName.trim()
+            : payloadToSave.storeName,
+      };
+
+      setDraft(savedData);
       setStatusMessage("تم حفظ رقم الواتساب وإعدادات المتابعة بنجاح.");
-      onSaved?.(payloadToSave);
+      onSaved?.(savedData);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "حدث خطأ أثناء حفظ الإعدادات."

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
@@ -91,6 +92,14 @@ function buildSubscriptionPayload(
   };
 }
 
+const merchantSelect = {
+  id: true,
+  storeName: true,
+  storeSecret: true,
+  subscriptionStatus: true,
+  carrierConfigs: true,
+};
+
 async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>) {
   const { searchParams } = new URL(req.url);
   const merchantId =
@@ -103,40 +112,85 @@ async function resolveMerchant(req: NextRequest, body?: Record<string, unknown>)
     req.headers.get("x-store-secret")?.trim() ||
     "";
 
-  const select = {
-    id: true,
-    storeName: true,
-    subscriptionStatus: true,
-    carrierConfigs: true,
-  };
-
   if (merchantId) {
-    return prisma.merchant.findUnique({ where: { id: merchantId }, select });
+    return prisma.merchant.findUnique({ where: { id: merchantId }, select: merchantSelect });
   }
   if (storeSecret) {
     const bySecret = await prisma.merchant.findFirst({
       where: { storeSecret },
-      select,
+      select: merchantSelect,
     });
     if (bySecret) return bySecret;
 
     const byId = await prisma.merchant.findUnique({
       where: { id: storeSecret },
-      select,
+      select: merchantSelect,
     });
     if (byId) return byId;
 
-    return prisma.merchant.findFirst({ where: { storeName: storeSecret }, select });
+    return prisma.merchant.findFirst({
+      where: { storeName: storeSecret },
+      select: merchantSelect,
+    });
   }
-  return prisma.merchant.findFirst({ orderBy: { id: "asc" }, select });
+  return prisma.merchant.findFirst({ orderBy: { id: "asc" }, select: merchantSelect });
+}
+
+async function createMerchantIfMissing(params: {
+  storeSecret?: string;
+  storeName?: string;
+  incoming?: Record<string, unknown>;
+}) {
+  const secret = (params.storeSecret || "").trim() || `sr_${crypto.randomBytes(8).toString("hex")}`;
+  const cleanName = (params.storeName || "").trim() || "متجر جديد";
+  const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const initialConfigs = {
+    ...(params.incoming ?? {}),
+    subscriptionStatus: "TRIAL",
+    subscriptionPlanId: "PRO_TRIAL_7D",
+    subscriptionEndsAt: trialEndsAt,
+    storeSettings: {
+      ...(params.incoming ?? {}),
+      storeName: cleanName,
+    },
+  };
+
+  try {
+    return await prisma.merchant.create({
+      data: {
+        storeName: cleanName,
+        storeSecret: secret,
+        subscriptionStatus: "TRIAL",
+        carrierConfigs: initialConfigs as object,
+      },
+      select: merchantSelect,
+    });
+  } catch {
+    return prisma.merchant.findFirst({
+      where: { storeSecret: secret },
+      select: merchantSelect,
+    });
+  }
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const merchant = await resolveMerchant(req);
+    const { searchParams } = new URL(req.url);
+    const storeSecret =
+      searchParams.get("storeSecret")?.trim() ||
+      req.headers.get("x-store-secret")?.trim() ||
+      "";
+
+    let merchant = await resolveMerchant(req);
+    if (!merchant && storeSecret) {
+      merchant = await createMerchantIfMissing({ storeSecret });
+    }
+
     if (!merchant) {
       return NextResponse.json({ error: "لم يتم العثور على المتجر." }, { status: 404 });
     }
+
     const configs = asRecord(merchant.carrierConfigs);
     const settings = asRecord(configs.storeSettings);
     const subscription = buildSubscriptionPayload(
@@ -148,6 +202,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       merchantId: merchant.id,
       storeName: merchant.storeName,
+      storeSecret: merchant.storeSecret,
       subscriptionStatus: subscription.effectiveStatus,
       subscriptionEndsAt: subscription.subscriptionEndsAt,
       planId: subscription.planId,
@@ -160,56 +215,89 @@ export async function GET(req: NextRequest) {
   }
 }
 
+async function upsertMerchantSettings(req: NextRequest) {
+  const rawBody = await req.json().catch(() => null);
+  if (!rawBody || typeof rawBody !== "object") {
+    return NextResponse.json({ error: "صيغة البيانات غير صالحة." }, { status: 400 });
+  }
+
+  const body = rawBody as Record<string, unknown>;
+  const { merchantId: _m, storeSecret: rawSecret, ...incoming } = body;
+  const headerSecret = req.headers.get("x-store-secret")?.trim() || "";
+  const resolvedSecret =
+    (typeof rawSecret === "string" && rawSecret.trim()) || headerSecret || "";
+
+  let merchant = await resolveMerchant(req, body);
+  if (!merchant) {
+    merchant = await createMerchantIfMissing({
+      storeSecret: resolvedSecret || undefined,
+      storeName: asString(incoming.storeName) ?? undefined,
+      incoming,
+    });
+  }
+
+  if (!merchant) {
+    return NextResponse.json({ error: "تعذر إنشاء أو العثور على المتجر." }, { status: 500 });
+  }
+
+  const rootConfigs = asRecord(merchant.carrierConfigs);
+  const prevSettings = asRecord(rootConfigs.storeSettings);
+  const nextStoreName = asString(incoming.storeName) ?? merchant.storeName;
+  const nextSettings = {
+    ...prevSettings,
+    ...incoming,
+    storeName: nextStoreName,
+  };
+
+  const updated = await prisma.merchant.update({
+    where: { id: merchant.id },
+    data: {
+      storeName: nextStoreName,
+      ...(resolvedSecret && !merchant.storeSecret ? { storeSecret: resolvedSecret } : {}),
+      carrierConfigs: {
+        ...rootConfigs,
+        ...incoming,
+        storeSettings: nextSettings,
+      } as object,
+    },
+    select: merchantSelect,
+  });
+
+  const updatedConfigs = asRecord(updated.carrierConfigs);
+  const subscription = buildSubscriptionPayload(
+    updatedConfigs,
+    nextSettings,
+    updated.subscriptionStatus
+  );
+
+  return NextResponse.json({
+    ok: true,
+    merchantId: updated.id,
+    storeName: updated.storeName,
+    storeSecret: updated.storeSecret,
+    subscriptionStatus: subscription.effectiveStatus,
+    subscriptionEndsAt: subscription.subscriptionEndsAt,
+    planId: subscription.planId,
+    subscription,
+    settings: nextSettings,
+  });
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    return await upsertMerchantSettings(req);
+  } catch (err) {
+    console.error("POST /api/settings error:", err);
+    return NextResponse.json(
+      { error: "تعذر حفظ إعدادات المتجر، حاول مرة أخرى." },
+      { status: 500 }
+    );
+  }
+}
+
 export async function PATCH(req: NextRequest) {
   try {
-    const rawBody = await req.json().catch(() => null);
-    if (!rawBody || typeof rawBody !== "object") {
-      return NextResponse.json({ error: "صيغة البيانات غير صالحة." }, { status: 400 });
-    }
-
-    const body = rawBody as Record<string, unknown>;
-    const merchant = await resolveMerchant(req, body);
-    if (!merchant) {
-      return NextResponse.json({ error: "لم يتم العثور على المتجر." }, { status: 404 });
-    }
-
-    const { merchantId: _m, storeSecret: _s, ...incoming } = body;
-    const rootConfigs = asRecord(merchant.carrierConfigs);
-    const prevSettings = asRecord(rootConfigs.storeSettings);
-    const nextSettings = { ...prevSettings, ...incoming };
-
-    const updated = await prisma.merchant.update({
-      where: { id: merchant.id },
-      data: {
-        carrierConfigs: {
-          ...rootConfigs,
-          ...incoming,
-          storeSettings: nextSettings,
-        } as object,
-      },
-      select: {
-        id: true,
-        subscriptionStatus: true,
-        carrierConfigs: true,
-      },
-    });
-
-    const updatedConfigs = asRecord(updated.carrierConfigs);
-    const subscription = buildSubscriptionPayload(
-      updatedConfigs,
-      nextSettings,
-      updated.subscriptionStatus
-    );
-
-    return NextResponse.json({
-      ok: true,
-      merchantId: updated.id,
-      subscriptionStatus: subscription.effectiveStatus,
-      subscriptionEndsAt: subscription.subscriptionEndsAt,
-      planId: subscription.planId,
-      subscription,
-      settings: nextSettings,
-    });
+    return await upsertMerchantSettings(req);
   } catch (err) {
     console.error("PATCH /api/settings error:", err);
     return NextResponse.json(
