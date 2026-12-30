@@ -26,7 +26,10 @@ function extractPrismaErrorInfo(err: unknown): { code?: string; message: string 
     const rec = err as { code?: unknown; message?: unknown };
     return {
       code: typeof rec.code === "string" ? rec.code : undefined,
-      message: typeof rec.message === "string" ? rec.message : "خطأ غير معروف في قاعدة البيانات.",
+      message:
+        typeof rec.message === "string"
+          ? rec.message
+          : "خطأ غير معروف في قاعدة البيانات.",
     };
   }
   return { message: "خطأ غير معروف في قاعدة البيانات." };
@@ -157,6 +160,9 @@ async function createMerchantOrThrow(params: {
   const cleanName = (params.storeName || "").trim() || "متجر جديد";
   const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
+  const normalizedSecret = secret.replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase();
+  const fallbackEmail = `store_${normalizedSecret || crypto.randomBytes(6).toString("hex")}@smart-radar.local`;
+
   const initialConfigs = {
     ...(params.incoming ?? {}),
     subscriptionStatus: "TRIAL",
@@ -172,6 +178,7 @@ async function createMerchantOrThrow(params: {
     data: {
       storeName: cleanName,
       storeSecret: secret,
+      email: fallbackEmail,
       subscriptionStatus: "TRIAL",
       carrierConfigs: initialConfigs as object,
     },
