@@ -847,12 +847,19 @@ const activeStoreName = useMemo(() => {
       const custLabel = (lang === "ar" ? "زبون متجر #" : "Client boutique #") + tag;
       const phoneLabel = "055" + Math.floor(1000000 + Math.random() * 8999999);
       const amountVal = Math.floor(3 + Math.random() * 12) * 1000;
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-store-secret": webhookSecret },
-        body: JSON.stringify({
-          storeSecret: webhookSecret,
-          customerName: custLabel,
+ const effectiveSecret = (
+  webhookSecret ||
+  initialStoreSecret ||
+  (typeof window !== "undefined"
+    ? localStorage.getItem("smart_radar_store_secret") || ""
+    : "")
+).trim();
+const res = await fetch("/api/orders", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "x-store-secret": effectiveSecret },
+  body: JSON.stringify({
+    storeSecret: effectiveSecret,
+    customerName: custLabel,
           customerPhone: phoneLabel,
           wilayaCode: sampleWilaya,
           wilayaName: sampleName,
@@ -1426,14 +1433,19 @@ showHeaderAddOrderButton={false}
              <MerchantSubscriptionView
   storeSecret={webhookSecret || initialStoreSecret}
   storeName={activeStoreName || ""}
-  onStoreSaved={(name) => {
-    const clean = name.trim();
-    setStoreNameOverride(clean);
-    if (typeof window !== "undefined" && clean) {
-      localStorage.setItem("smart_radar_store_name", clean);
-    }
-    setSubscriptionRefreshKey((k) => k + 1);
-  }}
+ onStoreSaved={(name, newSecret) => {
+  const clean = name.trim();
+  const cleanSecret = (newSecret || "").trim();
+  setStoreNameOverride(clean);
+  if (cleanSecret) {
+    setWebhookSecret(cleanSecret);
+  }
+  if (typeof window !== "undefined") {
+    if (clean) localStorage.setItem("smart_radar_store_name", clean);
+    if (cleanSecret) localStorage.setItem("smart_radar_store_secret", cleanSecret);
+  }
+  setSubscriptionRefreshKey((k) => k + 1);
+}}
   onBackToPlatform={() => { setShowSubscriptionView(false); setActiveNav("dashboard"); }}
   onSubmitted={handleSubscriptionSubmitted}
 />
