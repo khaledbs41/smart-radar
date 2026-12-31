@@ -7,39 +7,131 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum OrderStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  SHIPPED
+  DELIVERED
+  RETURNED
+  CANCELLED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
 model Merchant {
-  id                 String          @id @default(cuid())
-  storeSecret        String          @unique
-  storeName          String?
-  email              String?         @unique
-  phone              String?         @unique
-  passwordHash       String?
-  subscriptionStatus String          @default("PENDING") // PENDING | ACTIVE
-  resetTokenHash     String?
-  resetExpiresAt     DateTime?
-  returnShipFeeDzd   Int             @default(0)
-  blacklist          String[]        @default([])
-  carrierConfigs     Json?
-  carrierConfigRows  CarrierConfig[]
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
+  id                  String            @id @default(cuid())
+  storeSecret         String?           @unique
+  storeName           String
+  email               String            @unique
+  phone               String?           @unique
+  passwordHash        String?
+  planName            String            @default("STARTER")
+  subscriptionStatus  String            @default("PENDING")
+  settingsJson        String?
+  whatsappEnabled     Boolean           @default(false)
+  whatsappPhoneId     String?
+  whatsappAccessToken String?
+  whatsappTemplate    String?           @default("cod_no_answer_ar")
+  autoNotifyEnabled   Boolean           @default(false)
+  notifyChannel       String            @default("WHATSAPP")
+  notifyLanguage      String            @default("ar")
+  resetTokenHash      String?
+  resetExpiresAt      DateTime?
+  returnShipFeeDzd    Int               @default(0)
+  blacklist           String[]          @default([])
+  carrierConfigs      Json?
+  carrierConfigRows   CarrierConfig[]
+  orders              Order[]
+  notificationLogs    NotificationLog[]
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
 }
 
 model CarrierConfig {
-  id                  String   @id @default(cuid())
+  id                  String    @id @default(cuid())
   merchantId          String
-  merchant            Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  merchant            Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   carrierKey          String
   carrierName         String
-  connectorType       String   @default("CUSTOM_HTTP")
+  webhookToken        String?   @unique
+  connectorType       String?   @default("CUSTOM_HTTP")
   endpointUrl         String?
   apiKey              String?
   apiSecret           String?
   hubId               String?
-  defaultDeliveryMode String   @default("HOME")
-  enabled             Boolean  @default(true)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  defaultDeliveryMode String?   @default("HOME")
+  enabled             Boolean?  @default(true)
+  lastSyncedAt        DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@unique([merchantId, carrierName])
+  @@index([merchantId, carrierKey])
+}
+
+model Order {
+  id               String            @id @default(cuid())
+  merchantId       String
+  merchant         Merchant          @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  externalOrderId  String?
+  trackingCode     String?
+  customerName     String
+  customerPhone    String
+  wilayaCode       String
+  wilayaName       String
+  commune          String?
+  address          String?
+  productName      String
+  quantity         Int               @default(1)
+  unitPriceDzd     Int
+  shippingFeeDzd   Int               @default(0)
+  totalAmountDzd   Int
+  carrierName      String?
+  status           OrderStatus       @default(PENDING_CONFIRMATION)
+  riskScore        Int               @default(0)
+  riskLevel        RiskLevel         @default(LOW)
+  riskReasons      String?
+  deliveryNote     String?
+  recoveryAttempts Int               @default(0)
+  recoveryLogs     RecoveryLog[]
+  notificationLogs NotificationLog[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([merchantId, status])
+  @@index([merchantId, customerPhone])
+  @@index([merchantId, createdAt])
+}
+
+model RecoveryLog {
+  id      String   @id @default(cuid())
+  orderId String
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  channel String
+  outcome String?
+  message String
+  replied Boolean  @default(false)
+  sentAt  DateTime @default(now())
+}
+
+model NotificationLog {
+  id         String   @id @default(cuid())
+  merchantId String
+  merchant   Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status     String
+  channel    String
+  phone      String
+  message    String
+  sentOk     Boolean  @default(false)
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@unique([orderId, status, channel])
+  @@index([merchantId, createdAt])
 }

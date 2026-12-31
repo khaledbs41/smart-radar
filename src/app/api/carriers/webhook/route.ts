@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendOrderWhatsAppNotification } from "@/lib/whatsapp";
+import { notifyCustomerOnStatusChange } from "@/lib/notifyCustomer";
 
 type WebhookPayload = Record<string, unknown>;
 type OrderRow = Record<string, unknown>;
+
+type MerchantNotifyRow = {
+  id: string;
+  storeName?: string | null;
+  autoNotifyEnabled?: boolean | null;
+  notifyChannel?: string | null;
+  notifyLanguage?: string | null;
+};
 
 function mapCarrierStatusToOrderStatus(rawStatus: string): string | null {
   const s = rawStatus.trim().toLowerCase();
@@ -83,6 +92,15 @@ function mapCarrierStatusToOrderStatus(rawStatus: string): string | null {
   }
 
   return null;
+}
+
+function isMissingRecoveryAttemptsColumn(err: unknown): boolean {
+  const message =
+    err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return (
+    message.includes("recoveryAttempts") &&
+    (message.includes("42703") || message.includes("does not exist"))
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -176,17 +194,119 @@ export async function POST(req: NextRequest) {
         ? order.deliveryNote.trim()
         : null);
 
-    await prisma.$executeRaw`
-      UPDATE "Order"
-      SET
-        "status" = ${mappedStatus}::"OrderStatus",
-        "carrierName" = ${nextCarrier},
-        "trackingCode" = ${nextTracking},
-        "deliveryNote" = ${nextDeliveryNote},
-        "recoveryAttempts" = ${nextAttempts},
-        "updatedAt" = NOW()
-      WHERE "id" = ${orderId}
-    `;
+    try {
+      await prisma.$executeRaw`
+        UPDATE "Order"
+        SET
+          "status" = ${mappedStatus}::"OrderStatus",
+          "carrierName" = ${nextCarrier},
+          "trackingCode" = ${nextTracking},
+          "deliveryNote" = ${nextDeliveryNote},
+          "recoveryAttempts" = ${nextAttempts},
+          "updatedAt" = NOW()
+        WHERE "id" = ${orderId}
+      `;
+    } catch (updateErr) {
+      if (!isMissingRecoveryAttemptsColumn(updateErr)) {
+        throw updateErr;
+      }
+
+      await prisma.$executeRaw`
+        UPDATE "Order"
+        SET
+          "status" = ${mappedStatus}::"OrderStatus",
+          "carrierName" = ${nextCarrier},
+          "trackingCode" = ${nextTracking},
+          "deliveryNote" = ${nextDeliveryNote},
+          "updatedAt" = NOW()
+        WHERE "id" = ${orderId}
+      `;
+    }
+
+    let merchantRow: MerchantNotifyRow | null = null;
+    if (merchantId) {
+      try {
+        const merchantRows = await prisma.$queryRaw<Array<MerchantNotifyRow>>`
+          SELECT
+            "id",
+            "storeName",
+            "autoNotifyEnabled",
+            "notifyChannel",
+            "notifyLanguage"
+          FROM "Merchant"
+          WHERE "id" = ${merchantId}
+          LIMIT 1
+        `;
+        merchantRow = merchantRows[0] ?? null;
+      } catch {
+        try {
+          const fallbackRows = await prisma.$queryRaw<Array<MerchantNotifyRow>>`
+            SELECT "id", "storeName"
+            FROM "Merchant"
+            WHERE "id" = ${merchantId}
+            LIMIT 1
+          `;
+          merchantRow = fallbackRows[0] ?? null;
+        } catch {
+          merchantRow = null;
+        }
+      }
+    }
+
+    const amountRaw = Number(order.totalAmountDzd ?? 0);
+    const totalAmountVal =
+      Number.isNaN(amountRaw) || amountRaw <= 0 ? undefined : amountRaw;
+
+    let autoNotificationResult: {
+      skipped: boolean;
+      sentOk?: boolean;
+      reason?: string;
+    } = {
+      skipped: true,
+      reason: statusChanged ? "missing_merchant" : "status_unchanged",
+    };
+
+    if (statusChanged && merchantRow) {
+      try {
+        autoNotificationResult = await notifyCustomerOnStatusChange({
+          order: {
+            id: orderId,
+            merchantId,
+            customerName: String(order.customerName ?? "").trim(),
+            customerPhone: String(order.customerPhone ?? "").trim(),
+            trackingCode: nextTracking,
+            carrierName: nextCarrier,
+            productSummary:
+              String(order.productSummary ?? order.productName ?? "").trim() ||
+              undefined,
+            totalAmountDzd: totalAmountVal,
+          },
+          merchant: {
+            id: merchantRow.id,
+            storeName: merchantRow.storeName,
+            autoNotifyEnabled: merchantRow.autoNotifyEnabled ?? true,
+            notifyChannel: merchantRow.notifyChannel ?? "WHATSAPP",
+            notifyLanguage: merchantRow.notifyLanguage ?? "ar",
+          },
+          newStatus: mappedStatus,
+          previousStatus: currentStatus,
+        });
+      } catch (notifyErr) {
+        const errText =
+          notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+        autoNotificationResult = {
+          skipped: false,
+          sentOk: false,
+          reason: errText,
+        };
+        console.error("[Auto Notify Webhook] Failed:", {
+          orderId,
+          previousStatus: currentStatus,
+          newStatus: mappedStatus,
+          error: errText,
+        });
+      }
+    }
 
     let whatsappResult: {
       attempted: boolean;
@@ -210,7 +330,6 @@ export async function POST(req: NextRequest) {
           status: "skipped_missing_env",
           error: `Missing env: WHATSAPP_QR_API_URL=${hasApiUrl}, WHATSAPP_QR_TOKEN=${hasApiToken}`,
         };
-        console.warn("[WhatsApp Carrier Webhook] Skipped:", whatsappResult);
       } else {
         whatsappResult = {
           attempted: true,
@@ -218,35 +337,15 @@ export async function POST(req: NextRequest) {
           status: "sending",
         };
         try {
-          let storeName: string | undefined;
-          if (merchantId) {
-            try {
-              const merchantRows = await prisma.$queryRaw<
-                Array<{ id: string; storeName?: string | null }>
-              >`
-                SELECT "id", "storeName"
-                FROM "Merchant"
-                WHERE "id" = ${merchantId}
-                LIMIT 1
-              `;
-              storeName = merchantRows[0]?.storeName?.trim() || undefined;
-            } catch {
-              // تجاهل إذا اختلف شكل جدول Merchant
-            }
-          }
-
-          const amountRaw = Number(order.totalAmountDzd ?? 0);
-          const totalAmountVal =
-            Number.isNaN(amountRaw) || amountRaw <= 0 ? undefined : amountRaw;
-
           await sendOrderWhatsAppNotification({
             customerPhone: String(order.customerPhone ?? "").trim(),
             customerName: String(order.customerName ?? "").trim(),
             orderId,
             status: mappedStatus,
             event: rawEventStatus || mappedStatus,
-            locale: "ar",
-            storeName,
+            locale:
+              merchantRow?.notifyLanguage?.toLowerCase() === "fr" ? "fr" : "ar",
+            storeName: merchantRow?.storeName?.trim() || undefined,
             productSummary:
               String(order.productSummary ?? order.productName ?? "").trim() ||
               undefined,
@@ -264,11 +363,6 @@ export async function POST(req: NextRequest) {
             sent: true,
             status: "sent",
           };
-          console.log("[WhatsApp Carrier Webhook] Sent:", {
-            orderId,
-            previousStatus: currentStatus,
-            newStatus: mappedStatus,
-          });
         } catch (waError) {
           const errText =
             waError instanceof Error ? waError.message : String(waError);
@@ -294,6 +388,7 @@ export async function POST(req: NextRequest) {
       previousStatus: currentStatus,
       newStatus: mappedStatus,
       statusChanged,
+      notification: autoNotificationResult,
       whatsapp: whatsappResult,
     });
   } catch (err) {
