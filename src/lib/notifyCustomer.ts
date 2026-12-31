@@ -44,6 +44,14 @@ function normalizeLanguage(lang?: string | null): NotifyLanguage {
   return lang?.toLowerCase() === "fr" ? "fr" : "ar";
 }
 
+function getPrismaErrorCode(err: unknown): string | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const record = err as { code?: unknown; cause?: { code?: unknown } };
+  if (typeof record.code === "string") return record.code;
+  if (record.cause && typeof record.cause.code === "string") return record.cause.code;
+  return undefined;
+}
+
 /**
  * توحيد أرقام الهواتف الجزائرية إلى صيغة دولية (213XXXXXXXXX)
  */
@@ -187,19 +195,67 @@ export async function notifyCustomerOnStatusChange({
   const lang = normalizeLanguage(merchant.notifyLanguage);
   const message = buildMessage({ lang, status: newStatus, order, merchant });
 
-  // منع التكرار عبر قيد الفرادة (orderId, status, channel)
-  const existing = await prisma.notificationLog.findUnique({
-    where: {
-      orderId_status_channel: {
+  const uniqueWhere = {
+    orderId_status_channel: {
+      orderId: order.id,
+      status: newStatus,
+      channel,
+    },
+  };
+
+  // حجز الإشعار عبر القيد الفريد لمنع الإرسال المزدوج في الطلبات المتزامنة
+  let claimed = false;
+  try {
+    await prisma.notificationLog.create({
+      data: {
+        merchantId: merchant.id,
         orderId: order.id,
         status: newStatus,
         channel,
+        phone,
+        message,
+        sentOk: false,
+        error: "pending_delivery",
       },
-    },
-  });
+    });
+    claimed = true;
+  } catch (err) {
+    if (getPrismaErrorCode(err) !== "P2002") {
+      throw err;
+    }
 
-  if (existing?.sentOk) {
-    return { skipped: true, reason: "already_sent" };
+    const existing = await prisma.notificationLog.findUnique({
+      where: uniqueWhere,
+    });
+
+    if (existing?.sentOk) {
+      return { skipped: true, reason: "already_sent" };
+    }
+
+    // إذا كانت المحاولة السابقة معلقة أو فاشلة، نحاول الاستحواذ المشروط عليها فقط
+    const takeover = await prisma.notificationLog.updateMany({
+      where: {
+        orderId: order.id,
+        status: newStatus,
+        channel,
+        sentOk: false,
+        OR: [{ error: null }, { error: { not: "sending_in_progress" } }],
+      },
+      data: {
+        phone,
+        message,
+        error: "sending_in_progress",
+      },
+    });
+
+    if (takeover.count === 0) {
+      return { skipped: true, reason: "duplicate_in_progress" };
+    }
+    claimed = true;
+  }
+
+  if (!claimed) {
+    return { skipped: true, reason: "duplicate_in_progress" };
   }
 
   let sentOk = false;
@@ -217,31 +273,22 @@ export async function notifyCustomerOnStatusChange({
     errorMessage = err instanceof Error ? err.message : "Unknown delivery error";
   }
 
-  await prisma.notificationLog.upsert({
-    where: {
-      orderId_status_channel: {
-        orderId: order.id,
-        status: newStatus,
-        channel,
+  try {
+    await prisma.notificationLog.update({
+      where: uniqueWhere,
+      data: {
+        phone,
+        message,
+        sentOk,
+        error: errorMessage,
       },
-    },
-    create: {
-      merchantId: merchant.id,
-      orderId: order.id,
-      status: newStatus,
-      channel,
-      phone,
-      message,
-      sentOk,
-      error: errorMessage,
-    },
-    update: {
-      phone,
-      message,
-      sentOk,
-      error: errorMessage,
-    },
-  });
+    });
+  } catch (err) {
+    if (getPrismaErrorCode(err) === "P2002") {
+      return { skipped: true, sentOk: true, reason: "duplicate_conflict_ignored" };
+    }
+    throw err;
+  }
 
   return { skipped: false, sentOk, reason: errorMessage ?? undefined };
 }
