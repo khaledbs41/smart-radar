@@ -224,12 +224,16 @@ export async function POST(
         OR: orFilters,
       },
       select: {
-        id: true,
-        merchantId: true,
-        status: true,
-        trackingCode: true,
-        deliveryNote: true,
-      },
+    id: true,
+    merchantId: true,
+    status: true,
+    trackingCode: true,
+    deliveryNote: true,
+    customerName: true,
+    customerPhone: true,
+    carrierName: true,
+    totalAmountDzd: true,
+  },
     });
 
     if (!order) {
@@ -265,16 +269,38 @@ export async function POST(
     });
 
     if (statusChanged) {
-      try {
-        await notifyCustomerOnStatusChange({
-          merchantId: config.merchantId,
-          orderId: order.id,
-          status: mappedStatus,
-        });
-      } catch (err) {
-        console.error("[carrier-webhook] notification error (ignored):", err);
-      }
+  try {
+    const merchant = await prisma.merchant.findUnique({
+      where: { id: config.merchantId },
+      select: {
+        id: true,
+        storeName: true,
+        autoNotifyEnabled: true,
+        notifyChannel: true,
+        notifyLanguage: true,
+      },
+    });
+
+    if (merchant) {
+      await notifyCustomerOnStatusChange({
+        order: {
+          id: order.id,
+          merchantId: order.merchantId,
+          customerName: order.customerName,
+          customerPhone: order.customerPhone,
+          trackingCode: updatedOrder.trackingCode,
+          carrierName: updatedOrder.carrierName,
+          totalAmountDzd: order.totalAmountDzd,
+        },
+        merchant,
+        newStatus: mappedStatus,
+        previousStatus: order.status,
+      });
     }
+  } catch (err) {
+    console.error("[carrier-webhook] notification error (ignored):", err);
+  }
+}
 
     return NextResponse.json({
       ok: true,
