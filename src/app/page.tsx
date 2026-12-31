@@ -26,6 +26,10 @@ import React, {
 import MerchantSettingsPanel, {
   type MerchantSettings,
 } from "./merchant-settings";
+import {
+  SUPPORTED_CARRIERS,
+  resolveCarrierKey,
+} from "@/lib/carriers/registry";
 
 type Lang = "ar" | "fr";
 type WaTplKey = "CONFIRM" | "FOLLOWUP" | "DELIVERY" | "STATUS";
@@ -320,9 +324,13 @@ const STATUSES = [
 ] as const;
 
 const CARRIERS = [
-  "Yalidine", "ZR Express", "Noest", "Anderson", "Maystro Delivery",
-  "Ecom Delivery", "Kazi Tour", "DHD", "Guepex", "Chrono DZ",
-  "Relais Colis", "DHL Express", "FedEx", "CUSTOM",
+  ...SUPPORTED_CARRIERS.map((c) => c.label),
+  "Ecom Delivery",
+  "Chrono DZ",
+  "Relais Colis",
+  "DHL Express",
+  "FedEx",
+  "CUSTOM",
 ] as const;
 
 const T = {
@@ -544,7 +552,7 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const [webhookUrlState, setWebhookUrlState] = useState("http://localhost:3000/api/orders");
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [carrierConfigs, setCarrierConfigs] = useState<Record<string, CarrierApiConfig>>({});
-  const [activeCfgCarrier, setActiveCfgCarrier] = useState<string>("Yalidine");
+  const [activeCfgCarrier, setActiveCfgCarrier] = useState<string>(SUPPORTED_CARRIERS[0]?.label ?? "Yalidine");
   const [cfgApiKey, setCfgApiKey] = useState("");
   const [cfgApiSecret, setCfgApiSecret] = useState("");
   const [cfgMode, setCfgMode] = useState<DeliveryMode>("HOME");
@@ -561,7 +569,7 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const [communeName, setCommuneName] = useState("");
   const [productSummary, setProductSummary] = useState("");
   const [totalAmountDzd, setTotalAmountDzd] = useState("");
-  const [selectedCarrier, setSelectedCarrier] = useState<string>("Yalidine");
+  const [selectedCarrier, setSelectedCarrier] = useState<string>(SUPPORTED_CARRIERS[0]?.label ?? "Yalidine");
   const [customCarrier, setCustomCarrier] = useState("");
   const [trackingCode, setTrackingCode] = useState("");
   const [recentlyMovedIds] = useState<string[]>([]);
@@ -577,23 +585,24 @@ export default function SmartRadarPage({ initialStoreSecret = "" }: SmartRadarPa
   const undoTimerRef = useRef<number | null>(null);
 
   const t = T[lang];
-const [storeNameOverride, setStoreNameOverride] = useState<string>("");
+  const [storeNameOverride, setStoreNameOverride] = useState<string>("");
 
-const activeStoreName = useMemo(() => {
-  if (storeNameOverride.trim()) return storeNameOverride.trim();
-  if (typeof window === "undefined") return undefined;
-  try {
-    const directName = localStorage.getItem("smart_radar_store_name");
-    if (directName?.trim()) return directName.trim();
-    const raw = localStorage.getItem("smart_radar_merchant_session");
-    if (raw) {
-      const parsed = JSON.parse(raw) as { storeName?: string; name?: string };
-      if (parsed.storeName?.trim()) return parsed.storeName.trim();
-      if (parsed.name?.trim()) return parsed.name.trim();
-    }
-  } catch {}
-  return undefined;
-}, [lang, webhookSecret, subscriptionRefreshKey, storeNameOverride]);
+  const activeStoreName = useMemo(() => {
+    if (storeNameOverride.trim()) return storeNameOverride.trim();
+    if (typeof window === "undefined") return undefined;
+    try {
+      const directName = localStorage.getItem("smart_radar_store_name");
+      if (directName?.trim()) return directName.trim();
+      const raw = localStorage.getItem("smart_radar_merchant_session");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { storeName?: string; name?: string };
+        if (parsed.storeName?.trim()) return parsed.storeName.trim();
+        if (parsed.name?.trim()) return parsed.name.trim();
+      }
+    } catch {}
+    return undefined;
+  }, [lang, webhookSecret, subscriptionRefreshKey, storeNameOverride]);
+
   const clearUndoTimer = useCallback(() => {
     if (undoTimerRef.current !== null) {
       window.clearTimeout(undoTimerRef.current);
@@ -643,7 +652,8 @@ const activeStoreName = useMemo(() => {
   }, []);
 
   function loadCarrierForm(carName: string, mapObj: Record<string, CarrierApiConfig>) {
-    const existing = mapObj[carName];
+    const key = resolveCarrierKey(carName);
+    const existing = mapObj[key] ?? mapObj[carName];
     setActiveCfgCarrier(carName);
     setCfgApiKey(existing?.apiKey || "");
     setCfgApiSecret(existing?.apiSecret || "");
@@ -667,13 +677,16 @@ const activeStoreName = useMemo(() => {
         for (const item of list) {
           const name = String(item.carrierName || "").trim();
           if (!name) continue;
-          next[name] = {
+          const key = resolveCarrierKey(item.carrierKey || name);
+          const cfg: CarrierApiConfig = {
             carrierName: name,
             apiKey: String(item.apiKey || ""),
             apiSecret: String(item.apiSecret || ""),
             defaultDeliveryMode: item.defaultDeliveryMode === "STOP_DESK" ? "STOP_DESK" : "HOME",
             enabled: Boolean(item.enabled),
           };
+          next[key] = cfg;
+          next[name] = cfg;
         }
         try { localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(next)); } catch {}
         return next;
@@ -757,6 +770,7 @@ const activeStoreName = useMemo(() => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+    const key = resolveCarrierKey(activeCfgCarrier);
     const nextCfg: CarrierApiConfig = {
       carrierName: activeCfgCarrier,
       apiKey: cfgApiKey.trim(),
@@ -764,7 +778,7 @@ const activeStoreName = useMemo(() => {
       defaultDeliveryMode: cfgMode,
       enabled: cfgEnabled,
     };
-    const nextMap = { ...carrierConfigs, [activeCfgCarrier]: nextCfg };
+    const nextMap = { ...carrierConfigs, [key]: nextCfg, [activeCfgCarrier]: nextCfg };
     setCarrierConfigs(nextMap);
     try { localStorage.setItem("smart_radar_carrier_configs", JSON.stringify(nextMap)); } catch {}
     if (webhookSecret.trim()) {
@@ -772,7 +786,7 @@ const activeStoreName = useMemo(() => {
         const res = await fetch("/api/carriers/config", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-store-secret": webhookSecret.trim() },
-          body: JSON.stringify({ storeSecret: webhookSecret.trim(), ...nextCfg }),
+          body: JSON.stringify({ storeSecret: webhookSecret.trim(), carrierKey: key, ...nextCfg }),
         });
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
@@ -788,7 +802,8 @@ const activeStoreName = useMemo(() => {
 
   function isCarrierReady(carName: string | null) {
     if (!carName) return false;
-    const cfg = carrierConfigs[carName];
+    const key = resolveCarrierKey(carName);
+    const cfg = carrierConfigs[key] ?? carrierConfigs[carName];
     return Boolean(cfg && cfg.enabled && (cfg.apiKey.trim() || cfg.apiSecret.trim()));
   }
 
@@ -847,19 +862,19 @@ const activeStoreName = useMemo(() => {
       const custLabel = (lang === "ar" ? "زبون متجر #" : "Client boutique #") + tag;
       const phoneLabel = "055" + Math.floor(1000000 + Math.random() * 8999999);
       const amountVal = Math.floor(3 + Math.random() * 12) * 1000;
- const effectiveSecret = (
-  webhookSecret ||
-  initialStoreSecret ||
-  (typeof window !== "undefined"
-    ? localStorage.getItem("smart_radar_store_secret") || ""
-    : "")
-).trim();
-const res = await fetch("/api/orders", {
-  method: "POST",
-  headers: { "Content-Type": "application/json", "x-store-secret": effectiveSecret },
-  body: JSON.stringify({
-    storeSecret: effectiveSecret,
-    customerName: custLabel,
+      const effectiveSecret = (
+        webhookSecret ||
+        initialStoreSecret ||
+        (typeof window !== "undefined"
+          ? localStorage.getItem("smart_radar_store_secret") || ""
+          : "")
+      ).trim();
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-store-secret": effectiveSecret },
+        body: JSON.stringify({
+          storeSecret: effectiveSecret,
+          customerName: custLabel,
           customerPhone: phoneLabel,
           wilayaCode: sampleWilaya,
           wilayaName: sampleName,
@@ -1217,32 +1232,35 @@ const res = await fetch("/api/orders", {
     return { totalMatches: matches.length, prevReturns: matches.filter((m) => m.id !== order.id && m.status === "RETURNED").length, isRepeat: matches.length > 1 };
   }
 
-const matchesQuickStatus = (st: string) => {
-  const v = (st || "").toUpperCase();
-  if (statusFilter === "ALL") return true;
-  if (statusFilter === "CONFIRMED") return v.includes("CONFIRM");
-  if (statusFilter === "SHIPPING") return v.includes("SHIP") || v.includes("DELIVER") || v.includes("TRANSIT");
-  if (statusFilter === "CANCELLED") return v.includes("CANCEL") || v.includes("RETURN") || v.includes("ARCHIV");
-  return v === statusFilter.toUpperCase();
-};
+  const matchesQuickStatus = (st: string) => {
+    const v = (st || "").toUpperCase();
+    if (statusFilter === "ALL") return true;
+    if (statusFilter === "CONFIRMED") return v.includes("CONFIRM");
+    if (statusFilter === "SHIPPING") return v.includes("SHIP") || v.includes("DELIVER") || v.includes("TRANSIT");
+    if (statusFilter === "CANCELLED") return v.includes("CANCEL") || v.includes("RETURN") || v.includes("ARCHIV");
+    return v === statusFilter.toUpperCase();
+  };
 
-const periodOrders = orders.filter((o) => matchesPeriod(o.createdAt, period));
-const filtered = periodOrders.filter((o) => {
-  const q = searchTerm.trim().toLowerCase();
-  const okS = !q || o.customerName.toLowerCase().includes(q) || o.customerPhone.toLowerCase().includes(q);
-  const okR = riskFilter === "ALL" || o.riskLevel === riskFilter;
-  const okSt = matchesQuickStatus(o.status);
-  const okC = carrierFilter === "ALL" || (o.carrierName || "") === carrierFilter;
-  const okW = wilayaFilter === null || o.wilayaCode === wilayaFilter;
-  const hist = getCustomerHistory(o);
-  return okS && okR && okSt && okC && okW && (!repeatOnly || hist.isRepeat || hist.prevReturns > 0);
-});
-const guardedOrdersCount = useMemo(() => {
-  return periodOrders.filter((o) => {
-    const h = getCustomerHistory(o);
-    return h.isRepeat || h.prevReturns > 0 || o.riskLevel === "HIGH";
-  }).length;
-}, [periodOrders, orders, blacklist]);
+  const periodOrders = orders.filter((o) => matchesPeriod(o.createdAt, period));
+  const filtered = periodOrders.filter((o) => {
+    const q = searchTerm.trim().toLowerCase();
+    const okS = !q || o.customerName.toLowerCase().includes(q) || o.customerPhone.toLowerCase().includes(q);
+    const okR = riskFilter === "ALL" || o.riskLevel === riskFilter;
+    const okSt = matchesQuickStatus(o.status);
+    const okC =
+      carrierFilter === "ALL" ||
+      (o.carrierName || "") === carrierFilter ||
+      resolveCarrierKey(o.carrierName || "") === resolveCarrierKey(carrierFilter);
+    const okW = wilayaFilter === null || o.wilayaCode === wilayaFilter;
+    const hist = getCustomerHistory(o);
+    return okS && okR && okSt && okC && okW && (!repeatOnly || hist.isRepeat || hist.prevReturns > 0);
+  });
+  const guardedOrdersCount = useMemo(() => {
+    return periodOrders.filter((o) => {
+      const h = getCustomerHistory(o);
+      return h.isRepeat || h.prevReturns > 0 || o.riskLevel === "HIGH";
+    }).length;
+  }, [periodOrders, orders, blacklist]);
   const filteredIds = useMemo(() => new Set(filtered.map((o) => o.id)), [filtered]);
   const boardOrders = useMemo(() => {
     const recentSet = new Set(recentlyMovedIds);
@@ -1389,38 +1407,37 @@ const guardedOrdersCount = useMemo(() => {
           searchQuery={searchTerm}
           onSearchChange={setSearchTerm}
           syncStatusText={webhookSecret.trim() ? (lang === "ar" ? "مزامنة حية" : "Synchro active") : undefined}
-         managerName={undefined}
-showHeaderAddOrderButton={false}
-      toolbarSlot={
-  <div className="flex flex-wrap items-center gap-1.5">
-    <button
-      type="button"
-      onClick={() => void loadOrders()}
-      className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-    >
-      {t.refresh}
-    </button>
-    <button
-      type="button"
-      onClick={handleExportCsv}
-      className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-    >
-      {t.exportCsv} ({filtered.length})
-    </button>
-    <button
-      type="button"
-      onClick={() => setShowCarrierSettings((v) => !v)}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-    >
-      <span>{t.carrierSettingsBtn}</span>
-      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-        {readyApiCount}
-      </span>
-    </button>
-  </div>
-}
-    
-      subscriptionSlot={
+          managerName={undefined}
+          showHeaderAddOrderButton={false}
+          toolbarSlot={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void loadOrders()}
+                className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+              >
+                {t.refresh}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+              >
+                {t.exportCsv} ({filtered.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCarrierSettings((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#151a24] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+              >
+                <span>{t.carrierSettingsBtn}</span>
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  {readyApiCount}
+                </span>
+              </button>
+            </div>
+          }
+          subscriptionSlot={
             <SubscriptionStatusBar
               key={subscriptionRefreshKey}
               storeSecret={webhookSecret || initialStoreSecret}
@@ -1430,25 +1447,25 @@ showHeaderAddOrderButton={false}
         >
           <div className="space-y-5 text-slate-100">
             {showSubscriptionView ? (
-             <MerchantSubscriptionView
-  storeSecret={webhookSecret || initialStoreSecret}
-  storeName={activeStoreName || ""}
- onStoreSaved={(name, newSecret) => {
-  const clean = name.trim();
-  const cleanSecret = (newSecret || "").trim();
-  setStoreNameOverride(clean);
-  if (cleanSecret) {
-    setWebhookSecret(cleanSecret);
-  }
-  if (typeof window !== "undefined") {
-    if (clean) localStorage.setItem("smart_radar_store_name", clean);
-    if (cleanSecret) localStorage.setItem("smart_radar_store_secret", cleanSecret);
-  }
-  setSubscriptionRefreshKey((k) => k + 1);
-}}
-  onBackToPlatform={() => { setShowSubscriptionView(false); setActiveNav("dashboard"); }}
-  onSubmitted={handleSubscriptionSubmitted}
-/>
+              <MerchantSubscriptionView
+                storeSecret={webhookSecret || initialStoreSecret}
+                storeName={activeStoreName || ""}
+                onStoreSaved={(name, newSecret) => {
+                  const clean = name.trim();
+                  const cleanSecret = (newSecret || "").trim();
+                  setStoreNameOverride(clean);
+                  if (cleanSecret) {
+                    setWebhookSecret(cleanSecret);
+                  }
+                  if (typeof window !== "undefined") {
+                    if (clean) localStorage.setItem("smart_radar_store_name", clean);
+                    if (cleanSecret) localStorage.setItem("smart_radar_store_secret", cleanSecret);
+                  }
+                  setSubscriptionRefreshKey((k) => k + 1);
+                }}
+                onBackToPlatform={() => { setShowSubscriptionView(false); setActiveNav("dashboard"); }}
+                onSubmitted={handleSubscriptionSubmitted}
+              />
             ) : showMerchantSettings ? (
               <MerchantSettingsPanel initialSecret={webhookSecret || initialStoreSecret} lang={lang} />
             ) : (
@@ -1564,20 +1581,21 @@ showHeaderAddOrderButton={false}
               </form>
             )}
 
-        {showWebhookPanel && (
-        <StoreConnectCard
-          webhookUrl={webhookUrlState}
-          storeSecret={webhookSecret}
-          environment="LIVE"
-          isConnected={orders.length > 0}
-          lastReceivedAt={
-            orders[0]?.createdAt ? String(orders[0].createdAt) : null
-          }
-          activeCarrierName={selectedCarrier || null}
-          onSendTestOrder={handleTestStoreWebhook}
-          onRotateSecret={handleGenerateStoreSecret}
-        />
-      )}
+            {showWebhookPanel && (
+              <StoreConnectCard
+                webhookUrl={webhookUrlState}
+                storeSecret={webhookSecret}
+                environment="LIVE"
+                isConnected={orders.length > 0}
+                lastReceivedAt={
+                  orders[0]?.createdAt ? String(orders[0].createdAt) : null
+                }
+                activeCarrierName={selectedCarrier || null}
+                onSendTestOrder={handleTestStoreWebhook}
+                onRotateSecret={handleGenerateStoreSecret}
+              />
+            )}
+
             {showDetailedStats && carrierStats.length > 0 && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-xl bg-[#11141b] border border-slate-800 p-4 space-y-3">
@@ -1678,16 +1696,16 @@ showHeaderAddOrderButton={false}
                     {statusFilter === "PENDING_CONFIRMATION" ? t.allQuickFilter : `${t.pendingQuickFilter} (${pendingCount})`}
                   </button>
                   <button
-  type="button"
-  onClick={() => setRepeatOnly((prev) => !prev)}
-  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-    repeatOnly
-      ? "border-amber-400 bg-amber-500/20 text-amber-200"
-      : "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
-  }`}
->
-  حارس الوهمي والمكرر: {guardedOrdersCount}
-</button>
+                    type="button"
+                    onClick={() => setRepeatOnly((prev) => !prev)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                      repeatOnly
+                        ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                    }`}
+                  >
+                    حارس الوهمي والمكرر: {guardedOrdersCount}
+                  </button>
                 </div>
 
                 {selectedIds.length > 0 && (

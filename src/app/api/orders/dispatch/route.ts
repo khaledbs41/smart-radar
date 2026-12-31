@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import {
+  getCarrierAdapter,
+  getCarrierDefaultEndpoint,
+  resolveCarrierKey,
+} from "@/lib/carriers/registry";
 
 function getSecretFromReq(
   req: NextRequest,
@@ -16,13 +21,10 @@ function getDefaultEndpoint(
   carrierName: string,
   connectorType: string
 ): string | null {
+  const fromRegistry = getCarrierDefaultEndpoint(carrierName, connectorType);
+  if (fromRegistry) return fromRegistry;
+
   const normalized = `${carrierName} ${connectorType}`.toLowerCase();
-  if (normalized.includes("yalidine")) {
-    return "https://api.yalidine.app/v1/parcels/";
-  }
-  if (normalized.includes("zr")) {
-    return "https://procolis.com/api_v1/add_parcel";
-  }
   if (normalized.includes("noest")) {
     return "https://app.noest-dz.com/api/public/create/order";
   }
@@ -152,14 +154,14 @@ export async function POST(req: NextRequest) {
         ? body.carrierName.trim()
         : existingCarrier || "Yalidine";
 
-    const carrierKey = requestedCarrierName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_");
+    const carrierKey = resolveCarrierKey(requestedCarrierName);
+    const adapter = getCarrierAdapter(carrierKey);
+    const resolvedCarrierName = adapter?.label ?? requestedCarrierName;
 
     const config = await findCarrierConfigRaw(
       [orderMerchantId, merchant?.id || "", storeSecret],
       carrierKey,
-      requestedCarrierName
+      resolvedCarrierName
     );
 
     const apiKeyVal =
@@ -180,7 +182,7 @@ export async function POST(req: NextRequest) {
     const targetUrl =
       (typeof config?.endpointUrl === "string" && config.endpointUrl.trim()) ||
       getDefaultEndpoint(
-        requestedCarrierName,
+        resolvedCarrierName,
         typeof config?.connectorType === "string" ? config.connectorType : ""
       );
     const hasCredentials = Boolean(apiKeyVal || apiSecretVal);
@@ -211,14 +213,14 @@ export async function POST(req: NextRequest) {
     if (isMockDispatch) {
       const mockTrackingCode =
         (typeof body.trackingCode === "string" && body.trackingCode.trim()) ||
-        `TRK-${requestedCarrierName
+        `TRK-${resolvedCarrierName
           .toUpperCase()
           .replace(/[^A-Z0-9]+/g, "")}-${Date.now().toString().slice(-6)}`;
 
       await prisma.$executeRaw`
         UPDATE "Order"
         SET
-          "carrierName" = ${requestedCarrierName},
+          "carrierName" = ${resolvedCarrierName},
           "trackingCode" = ${mockTrackingCode},
           "status" = ${nextStatusValue}::"OrderStatus",
           "updatedAt" = NOW()
@@ -235,7 +237,7 @@ export async function POST(req: NextRequest) {
       await safeCreateRecoveryLog({
         orderId,
         channel: "CARRIER",
-        message: `تم إرسال الطلب عبر ${requestedCarrierName} وتوليد رقم تتبع: ${mockTrackingCode}`,
+        message: `تم إرسال الطلب عبر ${resolvedCarrierName} وتوليد رقم تتبع: ${mockTrackingCode}`,
         outcome: "DISPATCHED",
       });
 
@@ -243,7 +245,7 @@ export async function POST(req: NextRequest) {
         {
           order: updatedRows[0] ?? {
             ...order,
-            carrierName: requestedCarrierName,
+            carrierName: resolvedCarrierName,
             trackingCode: mockTrackingCode,
             status: nextStatusValue,
           },
@@ -309,12 +311,12 @@ export async function POST(req: NextRequest) {
       await safeCreateRecoveryLog({
         orderId,
         channel: "CARRIER",
-        message: `تعذر الإرسال المباشر إلى ${requestedCarrierName} (${carrierRes.status})`,
+        message: `تعذر الإرسال المباشر إلى ${resolvedCarrierName} (${carrierRes.status})`,
         outcome: "DISPATCH_FAILED",
       });
       return NextResponse.json(
         {
-          error: `رفضت شركة التوصيل (${requestedCarrierName}) طلب الإرسال (${carrierRes.status})`,
+          error: `رفضت شركة التوصيل (${resolvedCarrierName}) طلب الإرسال (${carrierRes.status})`,
           details: rawText.slice(0, 300),
         },
         { status: 502 }
@@ -340,7 +342,7 @@ export async function POST(req: NextRequest) {
     await prisma.$executeRaw`
       UPDATE "Order"
       SET
-        "carrierName" = ${requestedCarrierName},
+        "carrierName" = ${resolvedCarrierName},
         "trackingCode" = ${realTrackingCode},
         "status" = ${nextStatusValue}::"OrderStatus",
         "updatedAt" = NOW()
@@ -357,7 +359,7 @@ export async function POST(req: NextRequest) {
     await safeCreateRecoveryLog({
       orderId,
       channel: "CARRIER",
-      message: `تم إرسال الطرد عبر ${requestedCarrierName} وتوليد رقم التتبع: ${realTrackingCode}`,
+      message: `تم إرسال الطرد عبر ${resolvedCarrierName} وتوليد رقم التتبع: ${realTrackingCode}`,
       outcome: "DISPATCHED",
     });
 
@@ -365,7 +367,7 @@ export async function POST(req: NextRequest) {
       {
         order: updatedRows[0] ?? {
           ...order,
-          carrierName: requestedCarrierName,
+          carrierName: resolvedCarrierName,
           trackingCode: realTrackingCode,
           status: nextStatusValue,
         },
