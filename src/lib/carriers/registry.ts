@@ -210,6 +210,9 @@ const ADAPTER_LIST: CarrierAdapter[] = [
   buildStandardAdapter("kazi_tour", "Kazi Tour", {
     aliases: ["kazitour"],
   }),
+  buildStandardAdapter("ecom_delivery", "Ecom Delivery", {
+    aliases: ["ecom", "ecomdelivery", "e_com", "ecom_dz"],
+  }),
 ];
 
 const ADAPTER_BY_KEY = new Map<string, CarrierAdapter>();
