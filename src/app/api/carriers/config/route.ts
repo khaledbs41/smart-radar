@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { resolveCarrierKey } from "@/lib/carriers/registry";
 
 type RowMap = Record<string, unknown>;
 
@@ -13,11 +14,16 @@ type SavedCarrierConfig = {
   endpointUrl: string | null;
   apiKey: string | null;
   apiSecret: string | null;
+  webhookToken: string | null;
   hubId: string | null;
   defaultDeliveryMode: "HOME" | "STOP_DESK";
   enabled: boolean;
   updatedAt: string;
 };
+
+function generateWebhookToken(): string {
+  return `wh_${randomBytes(12).toString("hex")}`;
+}
 
 function getSecretFromReq(req: NextRequest, body?: RowMap): string {
   const headerSecret = req.headers.get("x-store-secret")?.trim() || "";
@@ -27,6 +33,11 @@ function getSecretFromReq(req: NextRequest, body?: RowMap): string {
 }
 
 function buildCarrierKey(carrierName: string, rawKey?: unknown): string {
+  const candidate =
+    typeof rawKey === "string" && rawKey.trim() ? rawKey.trim() : carrierName;
+  const resolved = resolveCarrierKey(candidate);
+  if (resolved) return resolved;
+
   if (typeof rawKey === "string" && rawKey.trim()) {
     const cleaned = rawKey
       .trim()
@@ -85,12 +96,17 @@ function normalizeConfigRow(row: RowMap, merchantId: string): SavedCarrierConfig
         ? row.isActive
         : true;
 
+  const rawToken =
+    typeof row.webhookToken === "string" && row.webhookToken.trim()
+      ? row.webhookToken.trim()
+      : null;
+
   return {
     id: typeof row.id === "string" && row.id ? row.id : randomUUID(),
     merchantId,
     carrierKey:
       typeof row.carrierKey === "string" && row.carrierKey
-        ? row.carrierKey
+        ? buildCarrierKey(String(row.carrierName || row.carrierKey), row.carrierKey)
         : buildCarrierKey(String(row.carrierName || "carrier")),
     carrierName: String(row.carrierName || "").trim(),
     connectorType:
@@ -109,6 +125,7 @@ function normalizeConfigRow(row: RowMap, merchantId: string): SavedCarrierConfig
       typeof row.apiSecret === "string" && row.apiSecret.trim()
         ? row.apiSecret.trim()
         : null,
+    webhookToken: rawToken,
     hubId:
       typeof row.hubId === "string" && row.hubId.trim()
         ? row.hubId.trim()
@@ -146,7 +163,6 @@ async function findMerchantBySecret(secret: string) {
   const clean = secret.trim();
   if (!clean) return null;
 
-  // 1. مطابقة مباشرة حسب id أو storeName
   const direct = await prisma.merchant.findFirst({
     where: {
       OR: [{ id: clean }, { storeName: clean }],
@@ -159,7 +175,6 @@ async function findMerchantBySecret(secret: string) {
   });
   if (direct) return direct;
 
-  // 2. بحث في JSON عبر raw query (بدون حد 50 سجل)
   try {
     const rawMatches = await prisma.$queryRaw<
       Array<{ id: string; storeName: string; carrierConfigs: unknown }>
@@ -185,7 +200,6 @@ async function findMerchantBySecret(secret: string) {
     // fallback إذا اختلف مخطط الأعمدة
   }
 
-  // 3. احتياطي أخير على عينة أوسع
   const list = await prisma.merchant.findMany({
     select: {
       id: true,
@@ -214,12 +228,23 @@ async function syncConfigsToMerchantJson(
   fallbackStoreSecret?: string
 ) {
   const existingList = readMerchantConfigsFromJson(currentRaw, merchantId);
+  const previous = existingList.find(
+    (item) =>
+      item.carrierKey === config.carrierKey ||
+      item.carrierName.toLowerCase() === config.carrierName.toLowerCase()
+  );
+
+  const mergedConfig: SavedCarrierConfig = {
+    ...config,
+    webhookToken: config.webhookToken ?? previous?.webhookToken ?? null,
+  };
+
   const filtered = existingList.filter(
     (item) =>
       item.carrierKey !== config.carrierKey &&
       item.carrierName.toLowerCase() !== config.carrierName.toLowerCase()
   );
-  const nextList = [...filtered, config].sort((a, b) =>
+  const nextList = [...filtered, mergedConfig].sort((a, b) =>
     a.carrierName.localeCompare(b.carrierName)
   );
 
@@ -305,7 +330,11 @@ export async function GET(req: NextRequest) {
     }
     for (const r of rows) {
       const norm = normalizeConfigRow(r as unknown as RowMap, merchant.id);
-      merged.set(norm.carrierKey, norm);
+      const prev = merged.get(norm.carrierKey);
+      merged.set(norm.carrierKey, {
+        ...norm,
+        webhookToken: norm.webhookToken ?? prev?.webhookToken ?? null,
+      });
     }
 
     const configs = Array.from(merged.values()).sort((a, b) =>
@@ -388,6 +417,8 @@ export async function POST(req: NextRequest) {
         ? Boolean(apiKey || endpointUrl || hubId)
         : Boolean(body.enabled);
 
+    const rotateToken = body.rotateWebhookToken === true;
+
     const existing = await prisma.carrierConfig.findFirst({
       where: {
         merchantId: merchant.id,
@@ -397,6 +428,14 @@ export async function POST(req: NextRequest) {
         ],
       },
     });
+
+    const existingToken =
+      typeof existing?.webhookToken === "string" && existing.webhookToken.trim()
+        ? existing.webhookToken.trim()
+        : null;
+
+    const nextWebhookToken =
+      rotateToken || !existingToken ? generateWebhookToken() : existingToken;
 
     const record = existing
       ? await prisma.carrierConfig.update({
@@ -408,6 +447,7 @@ export async function POST(req: NextRequest) {
             endpointUrl,
             apiKey,
             apiSecret,
+            webhookToken: nextWebhookToken,
             hubId,
             defaultDeliveryMode,
             enabled,
@@ -423,6 +463,7 @@ export async function POST(req: NextRequest) {
             endpointUrl,
             apiKey,
             apiSecret,
+            webhookToken: nextWebhookToken,
             hubId,
             defaultDeliveryMode,
             enabled,
